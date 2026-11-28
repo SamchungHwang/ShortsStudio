@@ -1,0 +1,13 @@
+# draft_variants.yaml — 시안 변주 (8장). 대본과 화면의 일은 그대로 두고 빛과 분위기만 바꾼다.
+# 줄은 프롬프트 맨 끝에 붙는다. 프롬프트가 달라지므로 다른 요청이다(가져오기가 섞지 않는다).
+max_variants_per_scene: 3
+variants:
+  bright:
+    name_ko: 밝은 아침
+    line_en: "Lighting and mood for this take (this overrides the lighting in the style line): bright cool morning daylight, crisp and fresh."
+  warm:
+    name_ko: 따뜻한 오후
+    line_en: "Lighting and mood for this take (this overrides the lighting in the style line): warm late-afternoon sunlight, soft golden tones, gentle long shadows."
+  studio:
+    name_ko: 스튜디오
+    line_en: "Lighting and mood for this take (this overrides the lighting in the style line): clean studio look, even diffused light, neutral white and grey tones."

@@ -10,7 +10,7 @@ video:
   id: gemini-omni-1.2-flash
   api: interactions            # client.interactions.create / POST v1beta/interactions
   api_version: v1beta          # 버전을 정하지 않으면 404 Model not found 가 난다 (E00, 2026-11-19 실제 호출)
-  chapters: "2, 4, 7~10"
+  chapters: "2, 4, 7~9"
   duration_s: {min: 3, max: 15, step: 1}
   aspect_ratios: ["9:16", "16:9"]
   resolutions:
@@ -21,6 +21,10 @@ video:
     "360p": null
     "1080p": null
     "4k": null
+  price_usd_per_second_secondary:      # 공식 문서로 확인하지 못했다. 2차 자료 여러 곳이 같은 값을 적는다 (2026-11-26 검색). 추정에만 쓴다
+    "360p": 0.023
+    "1080p": 0.104
+    "4k": 0.209
   reference_videos: {max_count: 3, max_seconds_each: 3}
   negative_prompt_param: false # 제외 지시는 프롬프트 본문에 자연어로
   confirmed:
@@ -85,7 +89,7 @@ speech:
   role_ko: 한국어 내레이션
   id: gemini-3.8-flash-tts
   api: generate_content        # 문서 예제 기준
-  chapters: "11, 18"
+  chapters: "10"
   price: null
   confirmed:
     - "모델 ID gemini-3.8-flash-tts, 단일·다중 화자 음성 생성"
@@ -99,7 +103,7 @@ music:
   id: lyria-3.5
   clip_id: lyria-3-clip-preview
   api: interactions
-  chapters: "11"
+  chapters: "10"
   price: null
   confirmed:
     - "모델 ID lyria-3.5 (가사와 보컬이 있는 전체 길이의 곡), lyria-3-clip-preview (30초 클립)"
@@ -110,15 +114,18 @@ music:
 
 text:
   name: Gemini 3.8 Flash
-  role_ko: 소재 요약과 대본 초안
+  role_ko: 소재 요약과 대본 초안, 초안 채점
   id: gemini-3.8-flash
   api: interactions
-  chapters: "6"
+  chapters: "6, 8"
   price_usd_per_1m_input_tokens: 1.50      # status: unverified — 아래 unverified 참고. 어림에는 높은 쪽 값을 쓴다
   price_usd_per_1m_output_tokens: 7.50     # 사고(thinking) 토큰이 출력에 들어가는지도 확인하지 못했다
   verified_on: "2026-11-23"
   confirmed:
     - "모델 ID gemini-3.8-flash, 안정 버전 (공식 모델 목록, 2026-10-28 갱신)"
+    - "단가: 입력 $0.75, 출력(사고 토큰 포함) $3.75 /1M, 2026-12-31 까지. 2027-01-01 부터 $1.50, $7.50 (공식 가격 안내, 2026-11-26 확인). 어림에는 높은 쪽을 쓴다"
+    - "영상 입력: {type: video, data 또는 uri, mime_type}. 기본 초당 1프레임, 소리도 읽는다. 요청 전체 20MB 아래면 직접 넣는다 (영상 이해 안내, 2026-11-26)"
+    - "실제 호출(2026-11-28): 영상(360p 15초, 직접 넣음)과 response_format 의 JSON 스키마를 함께 받았고 답이 스키마대로 왔다. 입력 1,795토큰(글 430 + 영상 1,365), 출력 155~221, 사고 966~1,761. 27.4초, 19.1초"
     - "Interactions API 로 부른다: client.interactions.create(model, input), 결과는 interaction.output_text"
     - "system_instruction, generation_config(temperature, thinking_level 등)를 받는다 (Interactions API 안내)"
     - "실제 호출 1회 (2026-11-24, ass brief, my_first): 15.74초, 1번에 성공, 답이 울타리 없는 JSON 으로 왔다. v1beta 클라이언트로 불렀다"

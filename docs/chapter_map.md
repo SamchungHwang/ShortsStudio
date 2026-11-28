@@ -11,23 +11,11 @@
 | 4 | `ass/production/assembler.py` (`ass assemble`), `ass/production/retry.py`, `ass/ledger.py` (`ass cost`), `ass/guards/cost_guard.py`, `configs/assemble_recipe.yaml`, `configs/retry_policy.yaml` | draft_45s.mp4, cost_ledger.csv, error_log.md | `acs/guards/cost_guard.py` | 있음(실제 영상으로는 미실행) |
 | 5 | `ass/production/product_bible.py`, `bible_lint.py` (`ass bible`), `image_client.py`, `reference_sheet.py` (`ass sheet`), `configs/bible_rules.yaml`, `configs/reference_sheet.yaml` | product_bible.yaml, reference_manifest.json | 없음 (신규) | 있음(실제 호출은 미실행) |
 | 6 | `ass/production/source_brief.py`, `scene_spec.py`, `scene_compiler.py`, `claims_guard.py` (대본 생성 `script_agent.py` 는 아직 없음) | source_brief, scene_spec.schema.json, scene_compiler.py, tests/ | `acs/production/spec.py`, `script_agent.py`, `veo_prompt_agent.py` | 있음(초안) |
-| 7 | (실험 스크립트) | mode_experiment.csv, consistency_report.md | 없음 | 없음 |
-| 8 | `ass/production/quality_score.py` | quality_score.py, quality_report.json, promotion_policy.yaml | `acs/production/quality_score.py`, `configs/quality_rubric.yaml` | 없음 |
-| 9 | `ass/production/self_correct.py`, `ass/hitl/gate.py` | — | `acs/production/self_correct.py`, `acs/hitl/gate.py` | 없음 |
-| 10 | `ass/production/omni_client.py` 확장 | — | 없음 | 없음 |
-| 11 | `ass/production/tts_client.py`, Lyria, FFmpeg 믹싱 | — | 없음 | 없음 |
-| 12 | `ass/production/edit_agent.py` | release_manifest | `acs/production/edit_agent.py` | 없음 |
-| 13 | `ass/sensors/{base_sensor,trend_scout,competitor_watch,performance_sensor}.py`, `ass/memory/studio_memory.py` | — | 같은 이름 | 없음 |
-| 14 | `ass/policy/policy_loader.py`, `ass/guards/odd_validator.py`, `ass/tools/` | decision_policy.yaml | `acs/policy/`, `acs/guards/`, `acs/tools/` | 일부(policy_hash) |
-| 15 | `ass/planner/{portfolio_planner,explore_exploit}.py` | — | `acs/planner/` (`acs/decision/` 과 중복) | 없음 |
-| 16 | `ass/logging/decision_log.py` | decision_log | `acs/logging/decision_log.py` | 없음 |
-| 17 | `ass/publish/publish_router.py` | publish_policy.yaml | `acs/publish/` (`acs/distribution/` 과 중복) | 없음 |
-| 18 | `ass/localization/{layer_model,localization_agent}.py` | layer_manifest | `acs/localization/` | 없음 |
-| 19 | `ass/localization/language_portfolio_agent.py` | language_portfolio.yaml | `acs/localization/`, `acs/portfolio/` 에 중복 | 없음 |
-| 20 | `ass/learning/{analytics_agent,policy_patch}.py` | — | `acs/learning/` | 없음 |
-| 21 | `ass/guards/risk_tier.py`, `ass/hitl/gate.py` | risk_tier_policy.yaml | `acs/guards/`, `acs/governance/` 에 중복 | 없음 |
-| 22 | `ass/ops/{dashboard,weekly_review}.py`, `ass/rollout/roadmap.py` | — | `acs/ops/`, `acs/dashboard/`, `acs/rollout/` | 없음 |
+| 7 | `ass/production/gen_mode.py`, `consistency.py` (`ass consistency`), `ass/authoring.py` 의 견본 가져오기 (`ass sample`), `configs/generation_modes.yaml` | 실행 기록의 mode·inputs, mode_experiment.csv, consistency_report.md | — | 코드 있음. 레퍼런스 모드의 실제 호출은 아직 |
+| 8 | `ass/production/quality.py` (`ass score`), `ass render --final`·`--variant`, `configs/quality_policy.yaml`, `draft_variants.yaml`, 편 예산(`ass/cli.py`) | quality.json, quality_report.md | `quality_score` | 코드 있음. 360p 초안과 채점은 실제 호출 확인(2026-11-28). 본 생성은 아직 |
+| 9 | `ass/production/omni_client.py` 확장 (연장, 첫 프레임) | 이어진 세 장면 |  | 없음. 돌려 본 뒤에 쓴다 |
+| 10 | `ass/production/tts_client.py`, Lyria, FFmpeg 믹싱 (`ass voice`, `ass music`) | 내레이션, 배경 음악 |  | 없음 |
+| 11 | 조립의 자막 입히기, `ass approve`, `ass publish` | 완성본, 발행 기록 | `edit_agent`, `publish_router` 의 일부 | 없음 |
+| 12 | (코드 없음. 1~11장의 기록으로 쓴다) | 사람이 서는 자리, 한 편의 비용과 사람 시간 |  |  |
 
-## 정해야 할 것
-기존 저장소에는 같은 역할의 모듈이 두 곳에 있는 경우가 있다(`planner`/`decision`, `publish`/`distribution`,
-`guards`/`governance`, `ops`/`dashboard`). 위 표는 README의 디렉터리 매핑에 적힌 쪽을 골랐다. 3부를 옮기기 전에 확정한다.
+2026-11-28: 책의 범위를 2부 12장으로 줄였다. 대화형 편집(옛 9장)과 3~5부(센서, 정책, 주간 계획, 판단 로그, 발행 라우터, 다국어, 성과 분석, 위험 등급, 대시보드)의 모듈은 만들지 않는다. 기존 원고의 해당 코드는 `autonomous-content-studio` 에 그대로 있다.

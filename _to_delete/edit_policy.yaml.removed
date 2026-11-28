@@ -1,0 +1,25 @@
+# edit_policy.yaml — 대화형 편집과 self_correct 루프 (9장). policy-as-data.
+# 편집은 이미 뽑은 영상에 대고 "이것만 바꿔라"고 말하는 것이다. 앞 생성의 interaction 을 가리켜(previous_interaction_id) 요청한다.
+# 공식 안내로 확인(2026-11-28): previous_interaction_id 로 잇는 법, 지시는 짧게, 하나만 바꿀 때는 "Keep everything else the same.",
+#   store=false 로 만든 영상은 편집할 수 없다, 목소리 편집은 지원하지 않는다, 올린 영상의 편집은 10초까지(15초 장면은 올려서 편집할 수 없다).
+# 확인하지 못한 것: 편집의 값, 편집한 영상의 길이와 해상도가 유지되는지, interaction 이 얼마 동안 남는지, 몇 번까지 이어 편집할 수 있는지.
+max_edits_per_scene: 2          # 한 장면(한 번의 생성)에 대고 편집을 잇는 횟수. 넘으면 다시 뽑는다. 가정
+edit_drafts: false              # 초안(360p)은 편집하지 않는다. 다시 뽑는 값과 같기 때문이다(가정). --from 으로 실행을 가리키면 한다
+repeat_response_format: true    # 편집 요청에도 길이·비율·해상도를 다시 적는다. 안내의 예는 적지 않는다. 가정 (E05)
+price_like_generation: true     # 편집의 값을 생성과 같은 초당 단가로 어림한다. 확인하지 못했다
+keep_line_en: "Keep everything else the same."
+actions:                        # 채점 항목에서 fail 이 나왔을 때의 다음 걸음. edit | redraft | human
+  product_color: edit
+  product_label: edit
+  constraints: human            # 얼굴, 말소리. quality_policy 의 human_items 와 같다
+  fact_match: human
+  product_shape: redraft        # 용기의 종류나 비율이 틀리면 고치는 것보다 다시 뽑는다. 가정 (E08)
+  spec_match: redraft           # 일이 일어나지 않았거나 순서가 틀리다
+  technical: redraft            # 컷, 일그러짐. 2026-11-28 실제 초안에서 컷이 나뉜 것을 채점이 잡았다
+templates_en:                   # 편집 지시문. 하나에 하나만 바꾼다. {name} {appearance} {label} 은 제품 바이블에서 온다
+  product_color: "Make the {name} match this description exactly: {appearance}."
+  product_label: "Change the text on the {name} label to read exactly \"{label}\", with no other text on the label."
+experiments:                    # 9.1절의 실험에 쓰는 지시문 (E08). --try 이름
+  background: "Change the background to a plain light grey studio wall."
+  angle: "Change the camera angle to a slightly higher three-quarter view of the product."
+  swap: "Replace the {name} with {other_name}: {other_appearance}."

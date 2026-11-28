@@ -62,12 +62,14 @@ class Assembly(BaseModel):
 
 
 # ---------------------------------------------------------------- 고르기
-def find_render(render_dir: Path, scene_id: str, run_id: str | None = None) -> tuple[Path, str | None]:
+def find_render(render_dir: Path, scene_id: str, run_id: str | None = None,
+                resolution: str | None = None) -> tuple[Path, str | None]:
     """장면 하나에 쓸 영상을 고른다. 돌려주는 값은 (영상 경로, run_id).
 
     실행 기록이 ok 이고 영상 파일이 있는 것 가운데 가장 최근 것을 쓴다. run_id 를 주면 그것을 쓴다.
     기록 없이 <scene_id>.mp4 만 있으면(화면에서 만든 영상을 넣어 둔 경우) 그것을 쓴다.
     """
+    skipped = 0
     candidates: list[tuple[str, Path]] = []
     for record_path in sorted(render_dir.glob(f"{scene_id}.*.api_run.json")):
         try:
@@ -76,6 +78,10 @@ def find_render(render_dir: Path, scene_id: str, run_id: str | None = None) -> t
             continue
         video = record_path.with_name(record_path.name.replace(".api_run.json", ".mp4"))
         if record.get("status") == "ok" and video.is_file():
+            made = (record.get("request") or {}).get("response_format", {}).get("resolution")
+            if run_id is None and resolution and made and made != resolution:
+                skipped += 1                 # 초안 해상도로 뽑은 것은 조립에 쓰지 않는다. 직접 고르면(run_id) 쓴다
+                continue
             candidates.append((str(record.get("run_id", "")), video))
     if run_id is not None:
         for rid, video in candidates:
@@ -88,6 +94,9 @@ def find_render(render_dir: Path, scene_id: str, run_id: str | None = None) -> t
     plain = render_dir / f"{scene_id}.mp4"
     if plain.is_file():
         return plain, None
+    if skipped:
+        raise AssembleError(f"{scene_id}: {resolution} 로 뽑은 영상이 없다. 초안만 {skipped}개 있다. "
+                            f"채점에서 통과한 장면을 본 생성한다: ass render --scene N --final ({render_dir})")
     raise AssembleError(
         f"{scene_id}: 이어 붙일 영상이 없다. 먼저 ass render --scene N 으로 생성한다 ({render_dir})")
 

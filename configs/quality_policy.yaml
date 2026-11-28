@@ -1,0 +1,57 @@
+# quality_policy.yaml — 초안 채점과 판정 (8장). policy-as-data.
+# 모델은 항목마다 본 것과 표시(ok, minor, fail, unsure)만 답한다. 통과·다시 뽑기·사람 검토의 판정은 아래 규칙으로 프로그램이 낸다.
+# 통과는 "공개해도 된다"가 아니다. "조립에 쓸 후보"라는 뜻이다. 공개는 사람이 승인한다.
+score:
+  temperature: 0.0
+  max_video_mb: 20            # 영상을 요청에 직접 넣는 크기. 공식 안내는 요청 전체 20MB 아래를 권한다. 넘으면 Files API (넣지 않았다)
+  use_response_format: true   # response_format 에 JSON 스키마를 준다 (공식 안내의 예). 3.8 Flash 에서의 실제 호출은 확인하지 못했다
+  output_tokens_ceiling: 1500
+  video_tokens_per_second: 332   # 어림: 화면 약 300 + 소리 32 (영상 이해 안내). 실제 값은 응답의 usage 로 본다
+  image_tokens_each: 1100        # 어림. 확인하지 못했다
+  reference_views: [front, label]
+  low_resolution:              # 낮은 해상도의 초안에는 묻지 않는 항목. 라벨은 수십 화소라 읽을 수 없다(가정. E06). 본 생성에서 묻는다
+    resolutions: ["360p"]
+    skip_items: [product_label]
+  system: |
+    You are a strict quality checker for short vertical videos. You only report what is visible or audible in the video.
+    Never guess. If you cannot see or hear enough to decide, answer "unsure". Do not judge whether the video is good or
+    attractive. Write "seen_ko" in plain Korean, one or two short sentences, ending in "~다". Answer with JSON only.
+marks:
+  ok: "어긋난 것이 없다"
+  minor: "조금 어긋났다. 보는 사람이 알아채기 어렵다"
+  fail: "어긋났다"
+  unsure: "판단할 만큼 보이거나 들리지 않는다"
+items:
+  - id: product_shape
+    name_ko: 제품 형태
+    applies: products
+    question_en: "Does each product keep the container type, proportions and cap shape of its reference images and description through the whole video?"
+  - id: product_color
+    name_ko: 제품 색
+    applies: products
+    question_en: "Do the container, cap and label keep the colors of the reference images and description through the whole video?"
+  - id: product_label
+    name_ko: 라벨 글자
+    applies: products
+    question_en: "Whenever the label is readable, does it show exactly the expected label text, with no extra, missing or garbled characters?"
+  - id: spec_match
+    name_ko: 장면 사양
+    applies: always
+    question_en: "Does each time segment show the action written for it, in the written order?"
+  - id: fact_match
+    name_ko: 사실 일치
+    applies: always
+    question_en: "Does the video avoid showing anything that contradicts the listed facts or adds a claim not listed (wrong amount or size, numbers or text on screen, before/after effects, results on skin or body)?"
+  - id: constraints
+    name_ko: 넣지 않을 것
+    applies: always
+    question_en: "Is the video free of human faces, added text overlays or captions, background music, and speech or voice-over?"
+  - id: technical
+    name_ko: 화면 결함
+    applies: always
+    question_en: "Is the video one continuous scene without cuts, flicker, warped objects, extra or fused fingers, or objects appearing and vanishing?"
+verdict:
+  human_items: [fact_match, constraints]   # 여기서 fail 이 나면 고치기 전에 사람이 본다
+  max_minor: 1                             # minor 가 이보다 많으면 다시 뽑기
+  competitor_always_human: true            # 타사 제품이 나오는 장면은 표시와 상관없이 사람이 본다
+  names_ko: {pass: 통과, redraft: 다시 뽑기, human_review: 사람 검토}

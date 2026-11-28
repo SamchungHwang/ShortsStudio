@@ -1,0 +1,193 @@
+"""9장: 대화형 편집, 다음 걸음 정하기, self_correct 루프, 사람 승인. 모델은 부르지 않는다."""
+from __future__ import annotations
+
+import json
+import shutil
+
+import pytest
+
+from ass import cli
+from ass.policy import load_policy
+from ass.production import editing, omni_client, text_client
+from ass.production.product_bible import load_product_bible
+from ass.settings import SAMPLE_DIR
+
+POLICY = load_policy("edit_policy").data
+SERUM = load_product_bible(SAMPLE_DIR / "product_bible.yaml").get("moalab_aqua_serum")
+NAMES = {"product_shape": "제품 형태", "product_color": "제품 색", "product_label": "라벨 글자", "spec_match": "장면 사양",
+         "fact_match": "사실 일치", "constraints": "넣지 않을 것", "technical": "화면 결함"}
+
+
+def score(verdict, **marks):
+    return {"verdict": verdict, "reasons": [], "items": [{"id": k, "name_ko": NAMES[k], "mark": marks.get(k, "ok")} for k in NAMES]}
+
+
+def step(doc, **kw):
+    return editing.next_step(doc, POLICY, **{"edits_done": 0, "is_draft": False, "product": SERUM, **kw})
+
+
+def test_다음_걸음은_정책의_규칙으로_정한다():
+    assert step(None).action == "none" and step(score("pass")).action == "done"
+    label = step(score("edit", product_label="fail", product_color="fail"))
+    assert label.action == "edit" and label.items == ["product_color"] and label.edit_no == 1      # 한 번에 하나만
+    assert label.instruction_en.startswith("Make the MOALAB Aqua Serum match this description exactly: a 30 ml frosted glass")
+    assert label.instruction_en.endswith("Keep everything else the same.") and "남은 것: 라벨 글자" in label.reason_ko
+    assert 'read exactly "MOALAB"' in step(score("edit", product_label="fail")).instruction_en
+    for item in ("product_shape", "spec_match", "technical"):                  # 편집으로 고치지 않는 것은 다시 뽑는다
+        assert step(score("edit", product_label="fail", **{item: "fail"})).action == "redraft"
+    assert step(score("edit", technical="minor", spec_match="minor")).action == "redraft"   # 짚어 고칠 것이 없다
+    assert step(score("edit", product_label="fail"), is_draft=True).action == "redraft"     # 초안은 편집하지 않는다
+    assert step(score("edit", product_label="fail"), edits_done=1).edit_no == 2
+    capped = step(score("edit", product_label="fail"), edits_done=2)
+    assert capped.action == "redraft" and "상한 2번" in capped.reason_ko
+
+
+def test_사람_검토는_승인이_있어야_다음_걸음으로_간다():
+    face = score("human_review", constraints="fail", product_label="fail")
+    assert step(face).action == "human" and "넣지 않을 것" in step(face).reason_ko
+    assert step(face, approved=True).action == "edit"                          # 승인하면 고칠 수 있는 것부터 고친다
+    assert step(score("human_review", product_label="unsure")).action == "human"
+
+
+def test_지시문은_짧게_쓰고_나머지는_그대로_두라고_적는다():
+    assert editing.custom_instruction("  Make the cap  white ", POLICY) == "Make the cap white. Keep everything else the same."
+    assert editing.custom_instruction("Make it white. Keep everything else the same.", POLICY).count("Keep everything") == 1
+    with pytest.raises(ValueError):
+        editing.custom_instruction("  ", POLICY)
+    assert editing.instruction_for("background", POLICY, SERUM).startswith("Change the background to")
+    with pytest.raises(KeyError):
+        editing.instruction_for("zoom", POLICY, SERUM)
+
+
+# ---------------------------------------------------------------- 명령
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    work = tmp_path / "example"
+    shutil.copytree(SAMPLE_DIR, work)
+    monkeypatch.setattr(cli, "EXAMPLE_DIR", work)
+    monkeypatch.setattr(cli, "OUTPUT_DIR", tmp_path / "outputs")
+    monkeypatch.setattr(cli, "_setup", lambda: None)
+    monkeypatch.setattr(omni_client, "generate", lambda *a, **k: pytest.fail("호출하면 안 된다"))
+    return work, tmp_path / "outputs"
+
+
+def put(out, scene, run, verdict=None, resolution="720p", iid="v1_abc", edit_no=0, episode="product_intro", **marks):
+    folder = out / "renders" / episode
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{scene}.{run}.mp4").write_bytes(b"v")
+    (folder / f"{scene}.{run}.api_run.json").write_text(json.dumps({
+        "run_id": run, "purpose": "t", "episode": episode, "scene_id": scene, "model": "m", "status": "ok", "mode": "reference",
+        "interaction_id": iid, "edit_no": edit_no, "estimated_cost_usd": 1.05, "attempts": 1,
+        "request": {"response_format": {"duration": "15s", "resolution": resolution}}}), encoding="utf-8")
+    if verdict:
+        qdir = out / "quality" / episode
+        qdir.mkdir(parents=True, exist_ok=True)
+        (qdir / f"{scene}.{run}.quality.json").write_text(json.dumps(
+            {"status": "ok", "scene_id": scene, "run_id": run, **score(verdict, **marks)}, ensure_ascii=False), encoding="utf-8")
+
+
+def last(out, episode="product_intro"):
+    return json.loads(sorted((out / "renders" / episode).glob("*.api_run.json"))[-1].read_text(encoding="utf-8"))
+
+
+def test_편집은_앞_생성을_가리켜_요청한다(project, capsys):
+    work, out = project
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--dry-run"]) == 2
+    assert "채점한 영상이 없다" in capsys.readouterr().out
+    put(out, "serum_s02", "20261128-1", "edit", product_label="fail")
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--dry-run"]) == 0
+    printed = capsys.readouterr().out
+    assert "다음 걸음: 라벨 글자을(를) 편집으로 고친다" in printed and "편집 1/2 | 15초 | 720p | 추정 $1.05" in printed
+    assert "편집의 값은 확인하지 못했다" in printed
+    record = last(out)
+    assert record["status"] == "dry_run" and record["edited_from"] == "20261128-1" and record["edit_no"] == 1
+    assert record["request"]["previous_interaction_id"] == "v1_abc" and record["request"]["response_format"]["resolution"] == "720p"
+    assert record["edit_reason"] == "product_label" and record["mode"] == "reference"
+
+
+def test_편집하지_않는_경우에는_할_일을_알린다(project, capsys):
+    work, out = project
+    put(out, "serum_s01", "20261128-1", "edit", resolution="360p", technical="minor", spec_match="minor")
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "1"]) == 0
+    printed = capsys.readouterr().out
+    assert "짚어 고칠 것이 없다" in printed and "다시 뽑기: ass render --episode product_intro --scene 1" in printed
+    put(out, "serum_s02", "20261128-2", "edit", resolution="360p", product_color="fail")
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2"]) == 0
+    assert "초안은 편집하지 않고 다시 뽑는다" in capsys.readouterr().out
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--from", "20261128-2", "--dry-run"]) == 2   # 가리키면 한다
+    assert "[막힘] 360p 단가가 확인되지 않았다" in capsys.readouterr().out      # 시험의 기준값은 block 이다. warn 이면 편집으로 간다
+    put(out, "serum_s03", "20261128-3", "human_review", constraints="fail")
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "3"]) == 3
+    assert "사람 검토다(넣지 않을 것)" in capsys.readouterr().out
+    put(out, "serum_s03", "20261128-4", "edit", iid=None, product_label="fail")
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "3", "--dry-run"]) == 2
+    assert "interaction id 가 기록에 없다" in capsys.readouterr().out
+
+
+def test_지시문을_직접_적거나_실험을_고른다(project, capsys):
+    work, out = project
+    put(out, "serum_s02", "20261128-1", "pass")
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--dry-run"]) == 0
+    assert "통과했다. 고칠 것이 없다" in capsys.readouterr().out
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--instruction", "Make the towel blue", "--dry-run"]) == 0
+    assert "Make the towel blue. Keep everything else the same." in capsys.readouterr().out
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--try", "angle", "--dry-run"]) == 0
+    assert "Change the camera angle" in capsys.readouterr().out and last(out)["edit_reason"] == "angle"
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--try", "swap", "--dry-run"]) == 2
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--try", "swap", "--with", "moalab_gel_sunscreen", "--dry-run"]) == 0
+    assert "Replace the MOALAB Aqua Serum with MOALAB Gel Sunscreen" in capsys.readouterr().out
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--try", "zoom", "--dry-run"]) == 2
+
+
+def test_타사_제품_장면의_편집은_승인이_있어야_한다(project, capsys):
+    work, out = project
+    put(out, "sun_s02", "20261128-1", "edit", episode="sunscreen_compare", product_label="fail")
+    assert cli.main(["edit", "--episode", "sunscreen_compare", "--scene", "2", "--dry-run"]) == 3
+    assert "편집도 사람이 승인한다" in capsys.readouterr().out
+    assert cli.main(["edit", "--episode", "sunscreen_compare", "--scene", "2", "--approved-by", "황삼청", "--dry-run"]) == 0
+    assert last(out, "sunscreen_compare")["approved_by"] == "황삼청"
+
+
+def test_self_correct는_편집과_채점을_상한까지_잇고_다시_뽑으라고_알린다(project, monkeypatch, capsys):
+    work, out = project
+    put(out, "serum_s02", "20261128-000001", "edit", product_label="fail")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    calls = []
+
+    def fake_generate(request, path, **_):
+        calls.append(request)
+        path.write_bytes(b"v")
+        return omni_client.OmniResult(video_path=str(path), interaction_id=f"v1_edit{len(calls)}", elapsed_s=40.0, bytes_written=1, model="m",
+                                      request=request)
+    monkeypatch.setattr(omni_client, "generate", fake_generate)
+    ids = [k for k in NAMES]
+    monkeypatch.setattr(text_client, "generate", lambda request, **_: text_client.TextResult(   # 채점은 계속 라벨이 틀렸다고 한다
+        text=json.dumps({"items": [{"id": i, "mark": "fail" if i == "product_label" else "ok", "seen_ko": "본 것이다."} for i in ids],
+                         "overall_ko": ""}), elapsed_s=1.0))
+    stamps = iter(f"20261128-00001{n}" for n in range(9))
+    real = cli.datetime
+
+    class Clock:
+        @staticmethod
+        def now():
+            class T:
+                def strftime(self, fmt):
+                    return next(stamps) if fmt == "%Y%m%d-%H%M%S" else real.now().strftime(fmt)
+
+                def isoformat(self, **kw):
+                    return real.now().isoformat(**kw)
+            return T()
+    monkeypatch.setattr(cli, "datetime", Clock)
+    assert cli.main(["edit", "--episode", "product_intro", "--scene", "2", "--loop"]) == 0
+    printed = capsys.readouterr().out
+    assert len(calls) == 2 and calls[1]["previous_interaction_id"] == "v1_edit1"        # 둘째 편집은 첫 편집에 잇는다
+    assert "self_correct 2번째" in printed and "편집을 2번 했는데 통과하지 못했다(상한 2번). 다시 뽑는다" in printed
+    assert "다시 뽑기: ass render --episode product_intro --scene 2" in printed
+
+
+def test_콘솔에서_편집을_실행한다():
+    from ass import console_model as m
+
+    assert m.build_runs("edit", "product_intro", scene="2", dry_run=True) == [["edit", "--episode", "product_intro", "--scene", "2", "--dry-run"]]
+    assert "edit" in cli.available_commands() and "edit" in m.RUNNABLE
+    assert m.paid_estimate("edit", "product_intro", "2", dry_run=False) == 1.05 and m.paid_estimate("edit", "product_intro", "2") == 0.0

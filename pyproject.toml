@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ass"
 version = "0.2.0"
-description = "ASS (Autonomous Shorts Studio) — 『Gemini Omni로 구축하는 자율 Shorts 스튜디오』의 시스템"
+description = "ASS (Automated Shorts Studio) — 『Gemini Omni로 구축하는 Shorts 제작 스튜디오』의 시스템"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.6",

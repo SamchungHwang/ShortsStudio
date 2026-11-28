@@ -50,8 +50,7 @@ def test_prompt_render_needs_duration_and_passes_claims_guard(capsys):
 
 def test_aspect_can_be_changed_but_unverified_resolution_price_blocks():
     assert cli.main(["render", "--scene", "1", "--aspect", "16:9", "--dry-run"]) == 0
-    with pytest.raises(UnknownPrice):
-        cli.main(["render", "--scene", "1", "--resolution", "360p", "--dry-run"])
+    assert cli.main(["render", "--scene", "1", "--resolution", "360p", "--dry-run"]) == 2      # 오류 추적 없이 [막힘] 한 줄로 멈춘다
 
 
 def test_uri_delivery_request_and_download(tmp_path, monkeypatch):

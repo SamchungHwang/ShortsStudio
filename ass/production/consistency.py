@@ -27,13 +27,17 @@ class RenderRow(BaseModel):
     estimated_cost_usd: float | None = None
     attempts: int = 0
     reused: bool = False
+    variant: str = ""
+    resolution: str = ""
+    record: str = ""
+    interaction_id: str = ""
     stills: list[str] = []
     sheet: str | None = None
 
 
 def collect(render_dir: Path, latest_only: bool = True) -> list[RenderRow]:
     """성공한 장면 생성을 모은다. 기본은 장면과 모드마다 가장 최근 것 하나."""
-    rows: dict[tuple[str, str], RenderRow] | list[RenderRow] = {} if latest_only else []
+    rows: dict[tuple[str, str, str], RenderRow] | list[RenderRow] = {} if latest_only else []
     for path in sorted(render_dir.glob("*.api_run.json")):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
@@ -46,9 +50,12 @@ def collect(render_dir: Path, latest_only: bool = True) -> list[RenderRow]:
         row = RenderRow(scene_id=record["scene_id"], mode=record.get("mode") or "text", run_id=str(record.get("run_id")),
                         video=str(video), images=len(record.get("inputs") or []), duration_s=float(duration or 15),
                         elapsed_s=record.get("elapsed_s"), estimated_cost_usd=record.get("estimated_cost_usd"),
-                        attempts=int(record.get("attempts") or 0), reused=bool(record.get("reused_from")))
+                        attempts=int(record.get("attempts") or 0), reused=bool(record.get("reused_from")),
+                        variant=record.get("variant") or "", record=str(path),
+                        interaction_id=record.get("interaction_id") or "",
+                        resolution=str((record.get("request") or {}).get("response_format", {}).get("resolution", "")))
         if latest_only:
-            rows[(row.scene_id, row.mode)] = row            # 이름순이 곧 시간순이라 뒤의 것이 최근이다
+            rows[(row.scene_id, row.mode, row.variant)] = row            # 이름순이 곧 시간순이라 뒤의 것이 최근이다
         else:
             rows.append(row)
     return sorted(rows.values() if latest_only else rows, key=lambda r: (r.scene_id, r.mode, r.run_id))

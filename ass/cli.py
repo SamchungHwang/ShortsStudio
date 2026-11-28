@@ -1,4 +1,4 @@
-"""ass — ASS(Autonomous Shorts Studio)의 명령줄 진입점.
+"""ass — ASS(Automated Shorts Studio)의 명령줄 진입점.
 
 지금 있는 명령은 map, stack, compile, render, assemble, cost, bible, sheet 와 화면으로 같은 일을 하는 console 이다. 나머지 명령은 해당 장에서 추가한다
 (전체 목록과 상태는 `ass map`, README, 시스템 정의서 6절).
@@ -32,10 +32,10 @@ import sys
 from datetime import datetime
 
 from ass import __version__
-from ass.guards.cost_guard import BudgetGuard, UnknownPrice, estimate_image_cost, estimate_text_cost, estimate_token_cost, estimate_video_cost
+from ass.guards.cost_guard import BudgetGuard, UnknownPrice, estimate_image_cost, estimate_text_cost, estimate_token_cost, estimate_video_cost, video_price_is_secondary
 from ass.policy import load_policy
 from ass import ledger
-from ass.production import (assembler, bible_lint, consistency, drafting, gen_mode, image_client, omni_client, reference_sheet, retry, reuse,
+from ass.production import (assembler, bible_lint, consistency, drafting, gen_mode, quality, image_client, omni_client, reference_sheet, retry, reuse,
                             text_client)
 from ass.production.claims_guard import ClaimsGuard
 from ass.production.grammar import check_grammar, storyboard_markdown
@@ -208,6 +208,24 @@ def cmd_render(args: argparse.Namespace) -> int:
         prompt, prompt_sha, label = compiled.prompt, compiled.prompt_sha256, scene.scene_id
         duration, aspect, episode = args.duration or scene.duration_s, args.aspect or scene.aspect_ratio, args.episode
 
+    final_from = None
+    if getattr(args, "final", False) and not args.prompt:          # 본 생성은 채점에서 통과한 초안이 있는 장면만
+        scored = [d for (sid, _), d in sorted(quality.latest(OUTPUT_DIR / "quality" / episode).items())
+                  if sid == label and d["verdict"] == "pass"]
+        if not scored:
+            print(f"[막힘] {label}: 채점에서 통과한 초안이 없다. 본 생성은 통과한 장면만 한다. "
+                  f"먼저 ass score --episode {episode} --scene {args.scene}. 사람이 보고 그대로 뽑으려면 --final 대신 "
+                  f"--resolution {spec.data['shot']['final_resolution']} 를 쓴다.")
+            return 3
+        asked = (getattr(args, "variant", None) or "").strip()
+        if asked:                                                  # 시안을 적었으면 그 시안으로 통과한 초안에서 본 생성한다
+            scored = [d for d in scored if (d.get("variant") or "base") == asked]
+            if not scored:
+                print(f"[막힘] {label}: 시안 {asked} 로 통과한 초안이 없다. 채점표에서 통과한 시안을 확인한다.")
+                return 3
+        final_from = scored[-1]
+        if not args.mode and final_from.get("mode"):
+            args.mode = final_from["mode"]                         # 통과한 초안과 같은 모드, 같은 시안으로 뽑는다
     modes = load_policy("generation_modes")
     mode = args.mode or modes.data["default_mode"]
     try:
@@ -224,14 +242,35 @@ def cmd_render(args: argparse.Namespace) -> int:
     if mode != "text":                     # 글만 모드의 프롬프트와 해시는 4장과 한 글자도 다르지 않다
         prompt, prompt_sha = gen.prompt, gen.prompt_sha256
 
+    variants = load_policy("draft_variants")
+    variant = (getattr(args, "variant", None) or "").strip() or None
+    if variant == "base":                  # 기본 시안을 분명히 가리키는 이름. 줄을 붙이지 않는다
+        variant = None
+    elif final_from and not variant:
+        variant = final_from.get("variant") or None
+    if variant:
+        if variant not in variants.data["variants"]:
+            print(f"[막힘] 없는 시안: {variant}. 있는 것: {', '.join(variants.data['variants'])} (configs/draft_variants.yaml)")
+            return 2
+        line = variants.data["variants"][variant]["line_en"]
+        prompt = f"{prompt}\n{line}"          # 대본은 그대로, 빛과 분위기만 다른 요청이 된다
+        prompt_sha = hashlib.sha256(f"{prompt_sha}\n{line}".encode("utf-8")).hexdigest()
+
     resolution = args.resolution or spec.data["shot"]["draft_resolution"]
+    if getattr(args, "final", False):
+        resolution = args.resolution or spec.data["shot"]["final_resolution"]
     model_id = models.data["video"]["id"]
     request = omni_client.build_request(
         prompt, model=model_id, duration_s=duration,
         aspect_ratio=aspect, resolution=resolution, delivery=args.delivery,
         image_paths=gen.image_paths() or None, task=gen.task,
     )
-    cost = estimate_video_cost(duration, resolution, models.data)
+    try:
+        cost = estimate_video_cost(duration, resolution, models.data,
+                                   allow_secondary=budget.data.get("on_unknown_price") == "warn")
+    except UnknownPrice as exc:            # 단가를 모르면 요청만 확인도 하지 않고 여기서 멈춘다
+        print(f"[막힘] {exc}")
+        return 2
     guard = BudgetGuard(_run_budget_usd(budget.data))
     if cost > guard.cap_usd:        # 호출하기 전에, 요청만 확인할 때도 막는다
         guard.charge(cost, f"{label} {duration}초 {resolution}")
@@ -247,14 +286,20 @@ def cmd_render(args: argparse.Namespace) -> int:
         model=model_id,
         request=omni_client.summarize_request(request),
         prompt_sha256=prompt_sha,
-        policy_hashes={p.name: p.policy_hash for p in (spec, models, budget, modes)},
+        policy_hashes={p.name: p.policy_hash for p in (spec, models, budget, modes) + ((variants,) if variant else ())},
         estimated_cost_usd=cost, mode=mode, inputs=gen.summary(),
-        approved_by=(args.approved_by or "").strip() or None,
+        approved_by=(args.approved_by or "").strip() or None, variant=variant,
     )
 
     shown_mode = "" if mode == "text" else f"모드 {mode}({gen.name_ko}) | "     # 글만 모드의 출력은 4장과 같게 둔다
     print(f"모델 {model_id} | {duration}초 | {resolution} | {aspect} | {shown_mode}추정 ${cost:.2f} "
           f"(실행 예산 ${guard.cap_usd:.2f})")
+    if video_price_is_secondary(resolution, models.data):
+        print(f"  {resolution} 의 단가는 공식 문서로 확인하지 못했다. 추정은 2차 자료의 값으로 셈했다.")
+    if final_from:
+        print(f"  본 생성: 통과한 초안 {final_from['run_id']} 과 같은 요청을 {resolution} 로 다시 뽑는다. 다른 영상이 나온다. 다시 채점한다.")
+    if variant:
+        print(f"  시안: {variant}({variants.data['variants'][variant]['name_ko']}). 프롬프트 끝에 한 줄이 붙는다.")
     if record.approved_by:
         print(f"타사 제품이 나오는 장면 · 승인: {record.approved_by}")
     for item in gen.images:
@@ -273,6 +318,14 @@ def cmd_render(args: argparse.Namespace) -> int:
     if not os.environ.get("GEMINI_API_KEY"):
         print("\nGEMINI_API_KEY 가 없다. .env.example 을 .env 로 복사해 키를 넣는다. ass doctor 로 확인한다.")
         return 2
+
+    spent = ledger.summarize(ledger.collect(OUTPUT_DIR, episode))
+    episode_cap = float(os.environ.get("ASS_EPISODE_BUDGET_USD", "").strip() or budget.data["episode_budget_usd"])
+    used = spent.ok_usd + spent.failed_usd
+    if episode != "adhoc" and used + cost > episode_cap:      # 실행 1회가 아니라 편에 쌓인 추정 비용으로 막는다 (8.5절)
+        print(f"\n[막힘] 이 편의 예산 상한을 넘는다. 지금까지 추정 ${used:.2f} + 이번 ${cost:.2f} > 상한 ${episode_cap:.2f} "
+              "(configs/budget_policy.yaml 의 episode_budget_usd). 장부는 ass cost 로 본다. 상한을 올리는 것은 사람이 정한다.")
+        return 3
 
     retry_policy = load_policy("retry_policy").data
     api_version = models.data["video"].get("api_version", omni_client.DEFAULT_API_VERSION)
@@ -307,9 +360,147 @@ def cmd_render(args: argparse.Namespace) -> int:
     record.output_path = result.video_path
     record.elapsed_s = result.elapsed_s
     print(f"\n저장: {result.video_path} ({result.bytes_written / 1e6:.1f}MB, {result.elapsed_s}초 소요)")
-    print(f"interaction id: {result.interaction_id}  ← 대화형 편집(9장)에 쓴다")
+    print(f"interaction id: {result.interaction_id}")
     print(f"기록: {record.save(record_path)}")
     return 0
+
+
+def cmd_score(args: argparse.Namespace) -> int:
+    """초안을 글 모델에게 보여 주고 항목마다 표시를 받아, 정책의 규칙으로 통과·다시 뽑기·사람 검토를 판정한다."""
+    from ass.production import text_client
+
+    policy, models, budget = load_policy("quality_policy"), load_policy("models"), load_policy("budget_policy")
+    spec, recipe = load_policy("production_spec"), load_policy("reference_sheet").data
+    conf = policy.data["score"]
+    names = policy.data["verdict"]["names_ko"]
+    bible = load_product_bible(EXAMPLE_DIR / "product_bible.yaml")
+    scenes = _load_episode(args.episode)
+    by_id = {s.scene_id: s for s in scenes}
+    rows = consistency.collect(OUTPUT_DIR / "renders" / args.episode, latest_only=not args.all)
+    if args.scene:
+        if not 1 <= args.scene <= len(scenes):
+            raise SystemExit(f"--scene 은 1~{len(scenes)} 이어야 한다")
+        rows = [r for r in rows if r.scene_id == scenes[args.scene - 1].scene_id]
+    rows = [r for r in rows if r.scene_id in by_id]
+    if not rows:
+        print(f"[막힘] 채점할 초안이 없다: {OUTPUT_DIR / 'renders' / args.episode}. 먼저 단계 “4. 장면 생성”을 실행한다.")
+        return 2
+    out_dir = OUTPUT_DIR / "quality" / args.episode
+    guard = BudgetGuard(_run_budget_usd(budget.data))
+    model_id = models.data["text"].get("id")
+    code = 0
+    for row in rows:
+        scene = by_id[row.scene_id]
+        products = [bible.get(pid) for pid in scene.products]
+        items = quality.items_for(policy.data, bool(products))
+        low = conf.get("low_resolution") or {}
+        skipped_items = [i["name_ko"] for i in items if i["id"] in low.get("skip_items", [])] if row.resolution in low.get("resolutions", []) else []
+        if skipped_items:
+            items = [i for i in items if i["id"] not in low["skip_items"]]
+        images, notes, tag = [], [], 1
+        for product in products:
+            manifest = reference_sheet.manifest_path(product.id, recipe, EXAMPLE_DIR)
+            listed = {i["view"]: i["file"] for i in json.loads(manifest.read_text(encoding="utf-8")).get("images", [])} if manifest.is_file() else {}
+            mine = [manifest.parent / listed[v] for v in conf["reference_views"] if v in listed and (manifest.parent / listed[v]).is_file()]
+            if mine:
+                notes.append(f"Images {tag}-{tag + len(mine) - 1} after the video are reference images of {product.name_en}.")
+                images += mine
+                tag += len(mine)
+        facts = {}
+        for product in products:
+            used = {e for beat in scene.beats for e in beat.evidence}
+            facts.update({f.id: f.text_ko for f in product.facts if f.id in used})
+        fmt = spec.data["formats"].get(scene.format, {}) if isinstance(spec.data.get("formats"), dict) else {}
+        exclusions = list(fmt.get("exclusions_en") or spec.data.get("exclusions_en") or []) + list(scene.exclusions_en)
+        prompt = quality.build_prompt(scene, products, facts, items, notes, exclusions)
+        size_mb = Path(row.video).stat().st_size / 1e6
+        tokens = {"input": int(row.duration_s * conf["video_tokens_per_second"] + len(images) * conf["image_tokens_each"]
+                               + len(prompt) + len(conf["system"])), "output": int(conf["output_tokens_ceiling"])}
+        cost = estimate_token_cost(tokens, models.data)
+        print(f"\n{row.scene_id} · {row.run_id} · {row.mode}{' · 시안 ' + row.variant if row.variant else ''} | 모델 {model_id} | "
+              f"영상 {size_mb:.1f}MB + 레퍼런스 {len(images)}장 | 어림 상한 ${cost:.4f} (실행 예산 ${guard.cap_usd:.2f})")
+        if not images and products:
+            print("  이 제품의 고른 레퍼런스가 없다. 외형을 적은 글과만 견준다.")
+        if skipped_items:
+            print(f"  {row.resolution} 초안이다. 묻지 않는 항목: {', '.join(skipped_items)} (본 생성에서 묻는다)")
+        if size_mb > float(conf["max_video_mb"]):
+            print(f"  [막힘] 영상이 {conf['max_video_mb']}MB 를 넘는다. 요청에 직접 넣을 수 없다.")
+            code = 2
+            continue
+        doc = {"scene_id": row.scene_id, "run_id": row.run_id, "video": row.video, "mode": row.mode, "variant": row.variant or None,
+               "resolution": row.resolution or None, "model": model_id, "items_asked": [i["id"] for i in items], "references": [Path(p).name for p in images],
+               "estimated_cost_usd": cost, "policy_hash": policy.policy_hash,
+               "created_at": datetime.now().isoformat(timespec="seconds")}
+        target = out_dir / f"{row.scene_id}.{row.run_id}.quality.json"
+        if args.dry_run:
+            print("--- 지시 ---")
+            print(conf["system"].strip())
+            print("--- 보내는 글 ---")
+            print(prompt)
+            continue
+        if not os.environ.get("GEMINI_API_KEY"):
+            print("\nGEMINI_API_KEY 가 없다. .env.example 을 .env 로 복사해 키를 넣는다. ass doctor 로 확인한다.")
+            return 2
+        guard.charge(cost, f"{row.scene_id} 채점")
+        request = quality.build_request(prompt, row.video, images, model=model_id, system_instruction=conf["system"],
+                                        temperature=conf["temperature"],
+                                        schema=quality.response_schema(items) if conf.get("use_response_format") else None)
+        doc["request"] = quality.summarize_request(request)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            result = text_client.generate(request)
+        except Exception as exc:
+            doc.update(status="error", error=f"{type(exc).__name__}: {exc}")
+            target.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(f"  실패: {doc['error']}\n  기록: {target}")
+            code = 1
+            continue
+        try:
+            answer = text_client.parse_json(result.text)
+        except text_client.DraftParseError as exc:
+            answer = None
+            doc["parse_error"] = str(exc)
+        judged = quality.judge(answer, items, policy.data, has_competitor=any(not p.is_own for p in products))
+        counts = text_client.token_counts(result.usage)
+        doc.update(status="ok", verdict=judged.verdict, reasons=judged.reasons, items=[i.model_dump() for i in judged.items],
+                   overall_ko=judged.overall_ko, raw_answer=result.text, usage=result.usage, elapsed_s=result.elapsed_s,
+                   interaction_id=result.interaction_id,
+                   reestimated_cost_usd=estimate_token_cost(counts, models.data) if counts else None)
+        target.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        for item in judged.items:
+            at = "" if item.at_s is None else f" ({item.at_s:g}초)"
+            print(f"  {item.mark:<6} {item.name_ko}{at}: {item.seen_ko}")
+        print(f"  판정: {names[judged.verdict]}" + (f" — {'; '.join(judged.reasons)}" if judged.reasons else ""))
+        if counts:
+            print(f"  {result.elapsed_s}초 · 토큰 입력 {counts['input']} 출력 {counts['output']} 사고 {counts['thought']} · "
+                  f"다시 어림 ${doc['reestimated_cost_usd']:.4f}")
+    if args.dry_run:
+        print("\n[dry-run] 호출하지 않았다.")
+        return code
+    docs = sorted(quality.latest(out_dir).values(), key=lambda d: (d["scene_id"], d["run_id"]))
+    if docs:
+        report = out_dir / "quality_report.md"
+        if report.is_file() and "사람이 본 것: \n" not in report.read_text(encoding="utf-8"):     # 사람이 적은 것은 지우지 않는다
+            report = out_dir / f"quality_report.{datetime.now().strftime('%Y%m%d-%H%M%S')}.md"
+        report.write_text(quality.report_markdown(args.episode, docs, policy.data), encoding="utf-8")
+        print(f"\n채점표: {report}")
+        print("판정은 모델이 본 것에 규칙을 댄 것이다. 통과는 조립에 쓸 후보라는 뜻이고, 공개는 사람이 승인한다.")
+        order = [sc.scene_id for sc in scenes]
+        final_res = spec.data["shot"]["final_resolution"]
+        is_final = lambda d: (d.get("resolution") or final_res) == final_res        # 해상도 기록이 없으면 본 생성으로 본다
+        ready = {d["scene_id"]: d["run_id"] for d in docs if d["verdict"] == "pass" and is_final(d)}
+        drafts = {d["scene_id"] for d in docs if d["verdict"] == "pass" and not is_final(d)} - set(ready)
+        if drafts:
+            numbers = " ".join(str(order.index(sid) + 1) for sid in sorted(drafts, key=order.index))
+            print(f"초안이 통과한 장면: {numbers}번 — 본 생성({final_res})으로 다시 뽑는다: ass render --episode {args.episode} --scene N --final")
+        if ready:
+            picks = " ".join(f"--pick {order.index(sid) + 1}={run}" for sid, run in sorted(ready.items(), key=lambda x: order.index(x[0])))
+            print(f"본 생성이 통과한 장면으로 조립하려면: ass assemble --episode {args.episode} {picks}")
+        waiting = [sid for sid in order if sid in {d["scene_id"] for d in docs} and sid not in ready and sid not in drafts]
+        if waiting:
+            print(f"통과한 것이 없는 장면: {', '.join(waiting)} — 다시 뽑기는 채점표의 “모델이 본 것”을 읽고 장면 사양을 고칠지 "
+                  "정한 뒤 다시 뽑는다. 사람 검토는 사람이 영상을 보고 쓸지 정한다.")
+    return code
 
 
 def cmd_reuse(args: argparse.Namespace) -> int:
@@ -376,7 +567,8 @@ def cmd_assemble(args: argparse.Namespace) -> int:
         clips = []
         for n, scene in enumerate(scenes, 1):
             run_id = picks.get(str(n)) or picks.get(scene.scene_id)
-            path, rid = assembler.find_render(render_dir, scene.scene_id, run_id)
+            path, rid = assembler.find_render(render_dir, scene.scene_id, run_id,
+                                              load_policy("production_spec").data["shot"].get("final_resolution"))
             clips.append((path, rid, assembler.probe(path)))
         assembly = assembler.plan(args.episode, scenes, clips, recipe.data, spec.data, out_dir / f"{name}.mp4")
     except assembler.AssembleError as exc:
@@ -889,7 +1081,7 @@ def cmd_sheet(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="ass", description="ASS (Autonomous Shorts Studio)",
+        prog="ass", description="ASS (Automated Shorts Studio)",
         epilog="다른 명령은 해당 장에서 추가한다. 목록과 상태는 README 를 본다.",
     )
     parser.add_argument("--version", action="version", version=f"ass {__version__}")
@@ -940,8 +1132,18 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--first-frame", default=None, help="image, frames 모드의 첫 프레임 이미지")
     r.add_argument("--last-frame", default=None, help="frames 모드의 끝 프레임 이미지")
     r.add_argument("--approved-by", default=None, help="타사 제품이 나오는 장면을 승인하는 사람의 이름")
+    r.add_argument("--final", action="store_true",
+                   help="본 생성. 채점에서 통과한 초안이 있는 장면을 본 생성 해상도(production_spec 의 final_resolution)로 다시 뽑는다")
+    r.add_argument("--variant", default=None, help="시안 변주의 이름. 빛과 분위기만 바꾼다 (configs/draft_variants.yaml). base 는 기본 시안")
     r.add_argument("--dry-run", action="store_true", help="API를 호출하지 않고 요청만 출력")
     r.set_defaults(func=cmd_render)
+
+    q = sub.add_parser("score", help="초안을 채점해 통과·다시 뽑기·사람 검토를 판정한다 (글 모델)")
+    q.add_argument("--episode", default="product_intro")
+    q.add_argument("--scene", type=int, default=None, help="장면 번호. 적지 않으면 모든 장면")
+    q.add_argument("--all", action="store_true", help="장면·모드·시안마다 가장 최근 것만이 아니라 성공한 초안을 모두")
+    q.add_argument("--dry-run", action="store_true", help="호출하지 않고 보내는 글만 출력")
+    q.set_defaults(func=cmd_score)
 
     cs = sub.add_parser("consistency", help="생성한 장면의 정지 화면을 레퍼런스 옆에 놓고 점검표를 만든다")
     cs.add_argument("--episode", default="product_intro")

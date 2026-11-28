@@ -58,6 +58,8 @@ class ConsoleApp:
         self.stage = tk.StringVar()
         self.command = tk.StringVar()
         self.dry_run = tk.BooleanVar(value=True)
+        self.variant = tk.StringVar(value=model.variant_labels()["base"])     # 시안 (8장). 장면 생성에만 쓰인다
+        self.final = tk.BooleanVar(value=False)                         # 본 생성 (8장). 체크가 없으면 초안 해상도로 뽑는다
         self.mode = tk.StringVar(value=model.MODE_LABELS["text"])      # 생성 모드 (7장). 장면 생성에만 쓰인다
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
@@ -237,6 +239,16 @@ class ConsoleApp:
                      values=list(model.MODE_LABELS.values())).grid(row=5, column=1, columnspan=2, sticky="w", padx=6)
         ttk.Label(box, text="단계 “4. 장면 생성”에만 쓰입니다. 제품 레퍼런스는 5장에서 고른 이미지를 함께 보냅니다",
                   foreground=GREY).grid(row=5, column=3, columnspan=4, sticky="w")
+        ttk.Label(box, text="시안").grid(row=7, column=0, sticky="w", padx=6, pady=3)
+        ttk.Combobox(box, textvariable=self.variant, state="readonly", width=26,
+                     values=list(model.variant_labels().values())).grid(row=7, column=1, columnspan=2, sticky="w", padx=6)
+        ttk.Label(box, text="빛과 분위기만 바꾼 초안을 하나 더 뽑습니다. 본 생성에서는 여기서 고른 시안으로 통과한 초안을 찾습니다",
+                  foreground=GREY).grid(row=7, column=3, columnspan=4, sticky="w")
+        shot = load_policy("production_spec").data["shot"]
+        ttk.Checkbutton(box, text=f"본 생성 ({shot.get('final_resolution', '720p')})", variable=self.final,
+                        command=self.on_selection).grid(row=6, column=1, columnspan=2, sticky="w", padx=6)
+        ttk.Label(box, text=f"체크가 없으면 초안({shot['draft_resolution']})으로 뽑습니다. 본 생성은 채점에서 통과한 장면만, "
+                            "통과한 초안과 같은 모드로 다시 뽑습니다", foreground=GREY).grid(row=6, column=3, columnspan=4, sticky="w")
 
     def _build_stages(self) -> None:
         box = ttk.LabelFrame(self.root, text="여섯 단계", padding=6)
@@ -427,10 +439,13 @@ class ConsoleApp:
                 cost = " · 계획만 확인합니다" if self.dry_run.get() else " · 비용 없음"
                 if self.picks:
                     cost += " · 직접 고른 영상: " + ", ".join(f"장면 {n}={r}" for n, r in sorted(self.picks.items()))
+            if command == "score":
+                cost = " · 보내는 글만 확인합니다" if self.dry_run.get() else " · 초안 하나에 어림 상한 $0.03 (글 모델)"
             if command in ("render", "sheet"):
                 try:
                     amount = model.paid_estimate(command, self.episode.get(), self.scene.get(),
-                                                 self.duration.get(), self.dry_run.get())
+                                                 self.duration.get(), self.dry_run.get(),
+                                                 final=command == "render" and self.final.get())
                     cost = f" · 이번 실행 추정 ${amount:.2f}" if amount else " · 요청만 확인합니다"
                 except (UnknownPrice, ValueError) as exc:
                     cost = f" · {exc}"
@@ -521,8 +536,10 @@ class ConsoleApp:
                     return
             runs = model.build_runs(command, episode, self.scene.get(), self.duration.get(), self.dry_run.get(),
                                     picks=self.picks, approved_by=approved_by.strip(),
-                                    mode=model.mode_of(self.mode.get()))
-            cost = model.paid_estimate(command, episode, self.scene.get(), self.duration.get(), self.dry_run.get())
+                                    mode=model.mode_of(self.mode.get()), final=self.final.get(),
+                                    variant=model.variant_of(self.variant.get()))
+            cost = model.paid_estimate(command, episode, self.scene.get(), self.duration.get(), self.dry_run.get(),
+                                       final=command == "render" and self.final.get())
         except (UnknownPrice, ValueError) as exc:
             messagebox.showwarning("실행할 수 없습니다", str(exc))
             return

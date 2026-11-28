@@ -83,7 +83,7 @@ class FakeProcess:
 def test_console_opens_on_script_stage_with_compile_ready(console):
     module, _ = console
     app = _app(module)
-    assert app.status.get().startswith("명령 12개 중 6개 있음")
+    assert app.status.get().startswith("명령 11개 중 7개 있음")
     assert app.stage.get() == "2. 대본" and app.command.get() == "compile"
     assert app.episode.get() == "product_intro"
     assert "제품 설명 · 장면 3개 · 45초" in app.summary.get()

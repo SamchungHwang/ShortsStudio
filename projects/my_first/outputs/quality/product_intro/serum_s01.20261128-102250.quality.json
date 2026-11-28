@@ -1,0 +1,145 @@
+{
+  "scene_id": "serum_s01",
+  "run_id": "20261128-102250",
+  "video": "C:\\AI\\ShortsStudio\\projects\\my_first\\outputs\\renders\\product_intro\\serum_s01.20261128-102250.mp4",
+  "mode": "text",
+  "variant": null,
+  "resolution": "360p",
+  "model": "gemini-3.8-flash",
+  "items_asked": [
+    "spec_match",
+    "fact_match",
+    "constraints",
+    "technical"
+  ],
+  "references": [],
+  "estimated_cost_usd": 0.0214,
+  "policy_hash": "6bf02cadd1b5",
+  "created_at": "2026-11-28T10:32:20",
+  "request": {
+    "model": "gemini-3.8-flash",
+    "system_instruction": "You are a strict quality checker for short vertical videos. You only report what is visible or audible in the video.\nNever guess. If you cannot see or hear enough to decide, answer \"unsure\". Do not judge whether the video is good or\nattractive. Write \"seen_ko\" in plain Korean, one or two short sentences, ending in \"~다\". Answer with JSON only.",
+    "generation_config": {
+      "temperature": 0.0
+    },
+    "response_format": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "spec_match",
+                  "fact_match",
+                  "constraints",
+                  "technical"
+                ]
+              },
+              "mark": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "minor",
+                  "fail",
+                  "unsure"
+                ]
+              },
+              "seen_ko": {
+                "type": "string"
+              },
+              "at_s": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "mark",
+              "seen_ko"
+            ]
+          }
+        },
+        "overall_ko": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "overall_ko"
+      ]
+    },
+    "input": [
+      {
+        "type": "video",
+        "mime_type": "video/mp4",
+        "base64_chars": 2780460
+      },
+      {
+        "type": "text",
+        "chars": 1437
+      }
+    ]
+  },
+  "status": "ok",
+  "verdict": "edit",
+  "reasons": [
+    "조금 어긋난 항목이 4개다 (기준 1개까지)"
+  ],
+  "items": [
+    {
+      "id": "spec_match",
+      "name_ko": "장면 사양",
+      "mark": "minor",
+      "seen_ko": "시간대별 요구된 동작이 순서대로 진행된다.",
+      "at_s": null
+    },
+    {
+      "id": "fact_match",
+      "name_ko": "사실 일치",
+      "mark": "minor",
+      "seen_ko": "지정되지 않은 과장이나 모순된 요소는 보이지 않는다.",
+      "at_s": null
+    },
+    {
+      "id": "constraints",
+      "name_ko": "넣지 않을 것",
+      "mark": "minor",
+      "seen_ko": "얼굴, 자막, 배경음악, 음성 등 금지 요소가 나타나지 않는다.",
+      "at_s": null
+    },
+    {
+      "id": "technical",
+      "name_ko": "화면 결함",
+      "mark": "minor",
+      "seen_ko": "중간에 장면이 전환되는 컷 편집이 확인된다.",
+      "at_s": 3.5
+    }
+  ],
+  "overall_ko": "요구된 동작을 준수하나 장면 간 컷 전환이 존재한다.",
+  "raw_answer": "{\"items\":[{\"id\":\"spec_match\",\"mark\":\"minor\",\"seen_ko\":\"시간대별 요구된 동작이 순서대로 진행된다.\"},{\"id\":\"fact_match\",\"mark\":\"minor\",\"seen_ko\":\"지정되지 않은 과장이나 모순된 요소는 보이지 않는다.\"},{\"id\":\"constraints\",\"mark\":\"minor\",\"seen_ko\":\"얼굴, 자막, 배경음악, 음성 등 금지 요소가 나타나지 않는다.\"},{\"id\":\"technical\",\"mark\":\"minor\",\"seen_ko\":\"중간에 장면이 전환되는 컷 편집이 확인된다.\",\"at_s\":3.5}],\"overall_ko\":\"요구된 동작을 준수하나 장면 간 컷 전환이 존재한다.\"}",
+  "usage": {
+    "initial_input_tokens": 1795,
+    "input_tokens_by_modality": [
+      {
+        "modality": "text",
+        "tokens": 430
+      },
+      {
+        "modality": "video",
+        "tokens": 1365
+      }
+    ],
+    "total_cached_tokens": 0,
+    "total_input_tokens": 1795,
+    "total_output_tokens": 155,
+    "total_thought_tokens": 1761,
+    "total_tokens": 3711,
+    "total_tool_use_tokens": 0
+  },
+  "elapsed_s": 27.4,
+  "interaction_id": "v1_ChdKeThLYThDSkpzTDgxZThQNWFQRXVRSRIXSnk4S2E4Q0pKc0w4MWU4UDVhUEV1UUk",
+  "reestimated_cost_usd": 0.0171
+}

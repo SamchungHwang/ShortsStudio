@@ -16,15 +16,27 @@ class BudgetExceeded(Exception):
     """예산 상한 초과."""
 
 
-def estimate_video_cost(duration_s: int, resolution: str, models_config: dict[str, Any]) -> float:
+def estimate_video_cost(duration_s: int, resolution: str, models_config: dict[str, Any],
+                        allow_secondary: bool | None = None) -> float:
     """영상 생성 1회의 추정 비용(USD) = 초 × 초당 단가."""
     prices = models_config["video"]["price_usd_per_second"]
     unit = prices.get(resolution)
+    if unit is None and allow_secondary is None:        # 부르는 쪽이 정하지 않으면 예산 정책을 따른다
+        from ass.policy import load_policy
+        allow_secondary = load_policy("budget_policy").data.get("on_unknown_price") == "warn"
+    if unit is None and allow_secondary:   # budget_policy 의 on_unknown_price 가 warn 일 때만. 부르는 쪽이 그 사실을 알린다
+        unit = (models_config["video"].get("price_usd_per_second_secondary") or {}).get(resolution)
     if unit is None:
         raise UnknownPrice(
-            f"{resolution} 단가가 확인되지 않았다. configs/models.yaml 에 확인된 값을 넣은 뒤 호출한다."
+            f"{resolution} 단가가 확인되지 않았다. configs/models.yaml 에 확인된 값을 넣은 뒤 호출한다. "
+            "2차 자료의 단가로 어림하고 진행하려면 configs/budget_policy.yaml 의 on_unknown_price 를 warn 으로 바꾼다."
         )
     return round(duration_s * float(unit), 4)
+
+
+def video_price_is_secondary(resolution: str, models_config: dict[str, Any]) -> bool:
+    """이 해상도의 단가가 공식 문서가 아니라 2차 자료의 값인가."""
+    return models_config["video"]["price_usd_per_second"].get(resolution) is None
 
 
 def estimate_image_cost(image_size: str, models_config: dict[str, Any], count: int = 1) -> float:

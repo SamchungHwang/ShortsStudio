@@ -1,0 +1,145 @@
+{
+  "scene_id": "serum_s01",
+  "run_id": "20261128-102620",
+  "video": "C:\\AI\\ShortsStudio\\projects\\my_first\\outputs\\renders\\product_intro\\serum_s01.20261128-102620.mp4",
+  "mode": "text",
+  "variant": "warm",
+  "resolution": "360p",
+  "model": "gemini-3.8-flash",
+  "items_asked": [
+    "spec_match",
+    "fact_match",
+    "constraints",
+    "technical"
+  ],
+  "references": [],
+  "estimated_cost_usd": 0.0214,
+  "policy_hash": "6bf02cadd1b5",
+  "created_at": "2026-11-28T10:32:48",
+  "request": {
+    "model": "gemini-3.8-flash",
+    "system_instruction": "You are a strict quality checker for short vertical videos. You only report what is visible or audible in the video.\nNever guess. If you cannot see or hear enough to decide, answer \"unsure\". Do not judge whether the video is good or\nattractive. Write \"seen_ko\" in plain Korean, one or two short sentences, ending in \"~다\". Answer with JSON only.",
+    "generation_config": {
+      "temperature": 0.0
+    },
+    "response_format": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "spec_match",
+                  "fact_match",
+                  "constraints",
+                  "technical"
+                ]
+              },
+              "mark": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "minor",
+                  "fail",
+                  "unsure"
+                ]
+              },
+              "seen_ko": {
+                "type": "string"
+              },
+              "at_s": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "mark",
+              "seen_ko"
+            ]
+          }
+        },
+        "overall_ko": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "overall_ko"
+      ]
+    },
+    "input": [
+      {
+        "type": "video",
+        "mime_type": "video/mp4",
+        "base64_chars": 2727488
+      },
+      {
+        "type": "text",
+        "chars": 1437
+      }
+    ]
+  },
+  "status": "ok",
+  "verdict": "pass",
+  "reasons": [
+    "화면 결함: 조금 어긋났다"
+  ],
+  "items": [
+    {
+      "id": "spec_match",
+      "name_ko": "장면 사양",
+      "mark": "ok",
+      "seen_ko": "각 시간대별로 스펀지를 누르는 모습, 카운터 풍경, 손으로 두드리는 동작이 순서대로 나타난다.",
+      "at_s": null
+    },
+    {
+      "id": "fact_match",
+      "name_ko": "사실 일치",
+      "mark": "ok",
+      "seen_ko": "지시된 사물과 동작 외에 불필요한 주장이나 사실 왜곡은 보이지 않는다.",
+      "at_s": null
+    },
+    {
+      "id": "constraints",
+      "name_ko": "넣지 않을 것",
+      "mark": "ok",
+      "seen_ko": "얼굴, 자막, 배경음악, 음성이 모두 나타나지 않는다.",
+      "at_s": null
+    },
+    {
+      "id": "technical",
+      "name_ko": "화면 결함",
+      "mark": "minor",
+      "seen_ko": "3초 부근에서 장면 전환(디졸브)이 발생한다.",
+      "at_s": 3.0
+    }
+  ],
+  "overall_ko": "전반적인 사양과 제약 조건을 잘 충족하지만 장면 전환 컷이 존재한다.",
+  "raw_answer": "{\n  \"items\": [\n    {\"id\": \"spec_match\", \"mark\": \"ok\", \"seen_ko\": \"각 시간대별로 스펀지를 누르는 모습, 카운터 풍경, 손으로 두드리는 동작이 순서대로 나타난다.\"},\n    {\"id\": \"fact_match\", \"mark\": \"ok\", \"seen_ko\": \"지시된 사물과 동작 외에 불필요한 주장이나 사실 왜곡은 보이지 않는다.\"},\n    {\"id\": \"constraints\", \"mark\": \"ok\", \"seen_ko\": \"얼굴, 자막, 배경음악, 음성이 모두 나타나지 않는다.\"},\n    {\"id\": \"technical\", \"mark\": \"minor\", \"seen_ko\": \"3초 부근에서 장면 전환(디졸브)이 발생한다.\", \"at_s\": 3}\n  ],\n  \"overall_ko\": \"전반적인 사양과 제약 조건을 잘 충족하지만 장면 전환 컷이 존재한다.\"\n}",
+  "usage": {
+    "initial_input_tokens": 1795,
+    "input_tokens_by_modality": [
+      {
+        "modality": "text",
+        "tokens": 430
+      },
+      {
+        "modality": "video",
+        "tokens": 1365
+      }
+    ],
+    "total_cached_tokens": 0,
+    "total_input_tokens": 1795,
+    "total_output_tokens": 221,
+    "total_thought_tokens": 966,
+    "total_tokens": 2982,
+    "total_tool_use_tokens": 0
+  },
+  "elapsed_s": 19.06,
+  "interaction_id": "v1_ChdRaThLYTluekc1V2gxZThQdWNpM2lBcxIXUWk4S2E5bnpHNVdoMWU4UHVjaTNpQXM",
+  "reestimated_cost_usd": 0.0116
+}

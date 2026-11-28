@@ -31,13 +31,13 @@ stages:
     chapters: "5, 7"
   - id: render
     name_ko: 장면 생성
-    question_ko: 초안을 싸게 뽑고, 채점하고, 고쳐 쓴다
+    question_ko: 초안을 싸게 뽑고, 채점하고, 통과한 것만 본 생성한다
     inputs: [영어 프롬프트, 레퍼런스 시트]
     outputs: [장면 영상, api_run, quality_report]
-    commands: [render, score, edit]
+    commands: [render, score]
     models: [video]
-    guards: [비용 가드, 타사 제품 장면 승인, 편집 횟수 상한]
-    chapters: "2, 4, 7~10"
+    guards: [비용 가드, 편 예산 상한, 타사 제품 장면 승인]
+    chapters: "2, 4, 7~9"
   - id: audio
     name_ko: 오디오
     question_ko: 내레이션과 배경 음악
@@ -46,7 +46,7 @@ stages:
     commands: [voice, music]
     models: [speech, music]
     guards: [비용 가드, 음악 출처 통제]
-    chapters: "11"
+    chapters: "10"
   - id: release
     name_ko: 조립·업로드
     question_ko: 한 편으로 묶어 내보낸다
@@ -55,7 +55,7 @@ stages:
     commands: [assemble, approve, publish]
     models: []
     guards: [사람 승인, AI 공시 판단, 원본성 로그]
-    chapters: "4, 12, 17"
+    chapters: "4, 11"
 
 # 명령 한 줄 설명. `ass map` 과 콘솔(ass console)이 함께 쓴다.
 command_notes:
@@ -64,10 +64,9 @@ command_notes:
   compile: "장면 사양을 프롬프트와 내레이션 대본으로 바꾸고 형식·길이·표현·근거를 검사한다. 비용 없음"
   sheet: "제품을 여러 방향에서 본 레퍼런스 시트 후보를 만든다. 비용이 든다. 고르는 일은 [작업] → 레퍼런스 고르기"
   render: "장면을 Gemini Omni Flash로 생성하고 실행 기록을 남긴다. 비용이 든다"
-  score: "초안을 채점해 통과·편집·사람 검토를 판정한다 (8장에서 만든다)"
-  edit: "대화형 편집으로 고치고, 안 되면 다시 뽑는다 (9장에서 만든다)"
-  voice: "내레이션 음성을 만든다 (11장에서 만든다)"
-  music: "배경 음악을 만든다 (11장에서 만든다)"
-  assemble: "장면 영상을 이어 붙여 초안 한 편을 만든다. 비용 없음. 자막 입히기와 오디오는 12장에서 더한다"
-  approve: "승인 대기 목록을 보고 승인하거나 돌려보낸다 (9·21장에서 만든다)"
-  publish: "발행 기록을 만들고 승인 뒤 업로드한다 (12·17장에서 만든다)"
+  score: "초안을 글 모델에게 보여 주고 항목마다 표시를 받아 통과·다시 뽑기·사람 검토를 판정한다. 비용이 조금 든다. 통과는 공개 승인이 아니다"
+  voice: "내레이션 음성을 만든다 (10장에서 만든다)"
+  music: "배경 음악을 만든다 (10장에서 만든다)"
+  assemble: "장면 영상을 이어 붙여 초안 한 편을 만든다. 비용 없음. 자막 입히기와 오디오는 11장에서 더한다"
+  approve: "승인 대기 목록을 보고 승인하거나 돌려보낸다 (11장에서 만든다)"
+  publish: "발행 기록을 만들고 승인 뒤 업로드한다 (11장에서 만든다)"

@@ -35,7 +35,8 @@ grammar:                                 # 유용한 Shorts의 문법 (3.1절). 
   require_closing_line: true             # 마지막 구간에 다음 행동을 말하는 내레이션이나 자막
 shot:
   aspect_ratio: "9:16"
-  draft_resolution: "720p"               # 초안 해상도. 360p 단가가 확인되면 8장에서 재검토
+  draft_resolution: "360p"               # 초안 해상도. 8장에서 720p 를 360p 로 바꿨다 (2026-11-27). 360p 단가는 2차 자료의 값이다
+  final_resolution: "720p"               # 본 생성 해상도. 통과한 초안을 이 해상도로 다시 뽑는다 (ass render --final). 조립은 이 해상도만 쓴다
   style_en: "Clean realistic product video, soft natural daylight, shallow depth of field, calm and minimal"
 narration:
   mode: tts                              # tts | in_video. status: assumed — 실험 E13 뒤에 확정

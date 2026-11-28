@@ -20,7 +20,7 @@ from ass import settings
 from ass.settings import CONFIG_DIR, EXAMPLE_DIR, OUTPUT_DIR, ROOT
 from ass.workflow import Workflow
 
-RUNNABLE = ("compile", "sheet", "render", "assemble")      # 콘솔의 [실행] 으로 돌릴 수 있는 명령
+RUNNABLE = ("compile", "sheet", "render", "score", "assemble")      # 콘솔의 [실행] 으로 돌릴 수 있는 명령
 ALL_SCENES = "전체"
 SPEC_DURATION = "장면 사양대로"
 
@@ -79,7 +79,8 @@ def _duration(scene: SceneSpec, duration: str) -> int:
 def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
                duration: str = SPEC_DURATION, dry_run: bool = True,
                example_dir: Path = EXAMPLE_DIR, picks: dict[str, str] | None = None,
-               approved_by: str = "", mode: str = "text") -> list[list[str]]:
+               approved_by: str = "", mode: str = "text", final: bool = False,
+               variant: str = "base") -> list[list[str]]:
     """콘솔의 선택을 `python -m ass` 뒤에 붙일 인자 목록들로 바꾼다. 장면이 여럿이면 한 장면씩 차례로 실행한다."""
     if command == "sheet":                    # 편에 나오는 제품마다 한 번씩
         runs = []
@@ -99,7 +100,11 @@ def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
             argv = ["render", "--episode", episode, "--scene", str(n)]
             if duration != SPEC_DURATION:
                 argv += ["--duration", str(int(duration))]
-            if mode and mode != "text":
+            if final:                       # 본 생성은 통과한 초안의 모드를 따른다. 시안은 화면에서 고른 것으로 통과한 초안을 찾는다
+                argv += ["--final", "--variant", variant or "base"]
+            elif variant and variant != "base":
+                argv += ["--variant", variant]
+            elif mode and mode != "text":
                 argv += ["--mode", mode]
             if approved_by and any(not p.is_own for p in episode_products(episode, example_dir)):
                 argv += ["--approved-by", approved_by]
@@ -107,6 +112,12 @@ def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
                 argv.append("--dry-run")
             runs.append(argv)
         return runs
+    if command == "score":                    # 장면을 골랐으면 그 장면만, 아니면 모든 장면을 한 번에
+        argv = ["score", "--episode", episode]
+        picked = _selected(load_episode(episode, example_dir), scene)
+        if scene != ALL_SCENES and len(picked) == 1:
+            argv += ["--scene", str(picked[0][0])]
+        return [argv + (["--dry-run"] if dry_run else [])]
     if command == "assemble":
         argv = ["assemble", "--episode", episode]
         for n, run_id in sorted((picks or {}).items()):       # 장면 번호=실행. 고르지 않은 장면은 가장 최근 것
@@ -121,7 +132,7 @@ def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
 
 def paid_estimate(command: str, episode: str, scene: str = ALL_SCENES,
                   duration: str = SPEC_DURATION, dry_run: bool = True,
-                  example_dir: Path = EXAMPLE_DIR) -> float:
+                  example_dir: Path = EXAMPLE_DIR, final: bool = False) -> float:
     """이 실행의 추정 비용(USD). 비용이 들지 않으면 0. 단가를 모르면 UnknownPrice."""
     if dry_run or command not in ("render", "sheet"):
         return 0.0
@@ -130,7 +141,7 @@ def paid_estimate(command: str, episode: str, scene: str = ALL_SCENES,
         recipe = load_policy("reference_sheet").data
         count = len(recipe["views"]) * len(episode_products(episode, example_dir))
         return round(estimate_image_cost(recipe["image"]["size"], models, count), 2)
-    resolution = load_policy("production_spec").data["shot"]["draft_resolution"]
+    resolution = load_policy("production_spec").data["shot"]["final_resolution" if final else "draft_resolution"]
     total = 0.0
     for _, s in _selected(load_episode(episode, example_dir), scene):
         total += estimate_video_cost(_duration(s, duration), resolution, models)
@@ -478,6 +489,18 @@ def draft_cost(input_chars: int) -> float:
 
 
 MODE_LABELS = {"text": "글만 (text)", "reference": "제품 레퍼런스 (reference)"}     # 콘솔에서 고르는 생성 모드 (7장)
+
+
+def variant_labels() -> dict[str, str]:
+    """시안 칸에 보이는 글. 이름 → 글."""
+    out = {"base": "기본 (줄을 붙이지 않는다)"}
+    for name, v in load_policy("draft_variants").data["variants"].items():
+        out[name] = f"{name} · {v['name_ko']}"
+    return out
+
+
+def variant_of(label: str) -> str:
+    return next((k for k, v in variant_labels().items() if v == label), "base")
 
 
 def mode_of(label: str) -> str:
