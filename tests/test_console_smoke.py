@@ -93,7 +93,7 @@ def test_console_opens_on_script_stage_with_compile_ready(console):
 def test_missing_command_is_explained_and_not_runnable(console):
     module, _ = console
     app = _app(module)
-    app.stage.set("6. 조립·업로드")
+    app.stage.set("5. 조립")
     app.on_stage()
     assert app.command.get() == "assemble" and "계획만 확인합니다" in app.hint.get()   # 4장에서 생겼다
     app.command.set("publish")
@@ -195,7 +195,7 @@ def test_files_tab_lists_what_compile_reads_and_logs_it_on_run(console, monkeypa
 def test_files_tab_is_empty_with_explanation_for_missing_command(console):
     module, _ = console
     app = _app(module)
-    app.stage.set("5. 오디오")
+    app.stage.set("6. 오디오·업로드")
     app.on_stage()
     assert app.file_rows == [] and "이 명령이 생기면" in app.files_note.get()
 
@@ -224,7 +224,7 @@ def test_고른_영상은_assemble_의_pick_으로_간다(console, monkeypatch):
     app = _app(module)
     app.choose_renders()                                      # 성공한 생성이 없으면 창을 열지 않고 알려 준다
     messagebox.showinfo.assert_called_once()
-    app.stage.set("6. 조립·업로드")
+    app.stage.set("5. 조립")
     app.on_stage()
     app.picks = {"2": "20261120-110200"}
     app.on_selection()

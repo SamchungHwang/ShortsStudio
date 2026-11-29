@@ -80,7 +80,7 @@ def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
                duration: str = SPEC_DURATION, dry_run: bool = True,
                example_dir: Path = EXAMPLE_DIR, picks: dict[str, str] | None = None,
                approved_by: str = "", mode: str = "text", final: bool = False,
-               variant: str = "base") -> list[list[str]]:
+               variant: str = "base", link: str = "none", extend_prompt: str = "") -> list[list[str]]:
     """콘솔의 선택을 `python -m ass` 뒤에 붙일 인자 목록들로 바꾼다. 장면이 여럿이면 한 장면씩 차례로 실행한다."""
     if command == "sheet":                    # 편에 나오는 제품마다 한 번씩
         runs = []
@@ -98,13 +98,29 @@ def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
         runs = []
         for n, _ in _selected(load_episode(episode, example_dir), scene):
             argv = ["render", "--episode", episode, "--scene", str(n)]
+            if link == "extend":            # 이 장면의 뒤를 잇는다 (9장). 모드, 시안, 본 생성은 쓰이지 않는다
+                run_id = (picks or {}).get(str(n))
+                argv += ["--extend"] + ([run_id] if run_id else [])
+                if duration != SPEC_DURATION:
+                    argv += ["--duration", str(int(duration))]
+                if extend_prompt.strip():
+                    argv += ["--extend-prompt", extend_prompt.strip()]
+                runs.append(argv + (["--dry-run"] if dry_run else []))
+                continue
             if duration != SPEC_DURATION:
                 argv += ["--duration", str(int(duration))]
+            if link == "prev":              # 앞 장면의 마지막 프레임에서 시작한다 (9장). 1번 장면은 앞이 없으니 그대로 뽑는다
+                if n == 1 and scene != ALL_SCENES:
+                    raise ValueError("1번 장면은 앞 장면이 없다. 장면 잇기를 “잇지 않는다”로 두거나 2번 장면부터 고른다")
+                if n > 1:
+                    run_id = (picks or {}).get(str(n - 1))
+                    argv += ["--first-frame-from", f"{n - 1}={run_id}" if run_id else str(n - 1)]
+            linked = link == "prev" and n > 1
             if final:                       # 본 생성은 통과한 초안의 모드를 따른다. 시안은 화면에서 고른 것으로 통과한 초안을 찾는다
                 argv += ["--final", "--variant", variant or "base"]
             elif variant and variant != "base":
                 argv += ["--variant", variant]
-            elif mode and mode != "text":
+            elif mode and mode != "text" and not linked:      # 이어서 시작하는 장면은 첫 프레임 모드가 된다
                 argv += ["--mode", mode]
             if approved_by and any(not p.is_own for p in episode_products(episode, example_dir)):
                 argv += ["--approved-by", approved_by]
@@ -132,7 +148,7 @@ def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
 
 def paid_estimate(command: str, episode: str, scene: str = ALL_SCENES,
                   duration: str = SPEC_DURATION, dry_run: bool = True,
-                  example_dir: Path = EXAMPLE_DIR, final: bool = False) -> float:
+                  example_dir: Path = EXAMPLE_DIR, final: bool = False, link: str = "none") -> float:
     """이 실행의 추정 비용(USD). 비용이 들지 않으면 0. 단가를 모르면 UnknownPrice."""
     if dry_run or command not in ("render", "sheet"):
         return 0.0
@@ -143,8 +159,13 @@ def paid_estimate(command: str, episode: str, scene: str = ALL_SCENES,
         return round(estimate_image_cost(recipe["image"]["size"], models, count), 2)
     resolution = load_policy("production_spec").data["shot"]["final_resolution" if final else "draft_resolution"]
     total = 0.0
+    extend = load_policy("generation_modes").data["extend"]
     for _, s in _selected(load_episode(episode, example_dir), scene):
-        total += estimate_video_cost(_duration(s, duration), resolution, models)
+        seconds = _duration(s, duration)
+        if link == "extend":                # 이어 붙이는 길이만 셈한다. 앞 영상의 해상도를 따르지만 여기서는 초안 해상도로 어림한다
+            seconds = extend["default_s"] if duration == SPEC_DURATION else int(duration)
+            resolution = load_policy("production_spec").data["shot"]["draft_resolution"]
+        total += estimate_video_cost(seconds, resolution, models)
     return round(total, 2)
 
 
@@ -489,6 +510,13 @@ def draft_cost(input_chars: int) -> float:
 
 
 MODE_LABELS = {"text": "글만 (text)", "reference": "제품 레퍼런스 (reference)"}     # 콘솔에서 고르는 생성 모드 (7장)
+
+
+LINK_LABELS = {"none": "잇지 않는다", "prev": "앞 장면의 마지막 프레임에서 시작", "extend": "이 장면의 뒤를 연장"}   # 장면 잇기 (9장)
+
+
+def link_of(label: str) -> str:
+    return next((k for k, v in LINK_LABELS.items() if v == label), "none")
 
 
 def variant_labels() -> dict[str, str]:

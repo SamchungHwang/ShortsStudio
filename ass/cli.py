@@ -221,7 +221,16 @@ def cmd_render(args: argparse.Namespace) -> int:
             number, run = connect.parse_from(args.first_frame_from)
             if not 1 <= number <= len(scenes) or number == args.scene:
                 raise connect.ConnectError(f"--first-frame-from 은 이 편의 다른 장면 번호다 (1~{len(scenes)})")
-            source, source_run = assembler.find_render(OUTPUT_DIR / "renders" / episode, scenes[number - 1].scene_id, run)
+            if args.mode not in (None, "image", "frames"):
+                raise connect.ConnectError("앞 장면의 마지막 프레임에서 시작하는 장면은 첫 프레임 모드로 뽑는다. --mode 를 빼거나 image 로 준다")
+            wanted = spec.data["shot"]["final_resolution"] if getattr(args, "final", False) and not run else None
+            try:                                                   # 본 생성은 앞 장면의 본 생성에서 프레임을 뽑는다
+                source, source_run = assembler.find_render(OUTPUT_DIR / "renders" / episode, scenes[number - 1].scene_id, run, wanted)
+            except assembler.AssembleError:
+                if not wanted:
+                    raise
+                raise connect.ConnectError(f"{number}번 장면의 본 생성({wanted})이 없다. 앞 장면부터 본 생성한다. "
+                                           f"초안의 프레임으로 이으려면 --first-frame-from {number}=<run_id> 로 적는다")
             frames = load_policy("generation_modes").data["connect"]["frames_dir"]
             args.first_frame = str(connect.extract_last_frame(
                 source, OUTPUT_DIR / "renders" / episode / frames / f"{scenes[number - 1].scene_id}.{source_run}.last.jpg"))

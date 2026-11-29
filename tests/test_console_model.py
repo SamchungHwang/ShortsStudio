@@ -8,7 +8,7 @@ from ass.workflow import load_workflow
 
 def test_stage_rows_show_which_commands_exist(models_config):
     rows = model.stage_rows(load_workflow(), cli.available_commands(), models_config)
-    assert [r.name for r in rows] == ["소재", "대본", "제품 레퍼런스", "장면 생성", "오디오", "조립·업로드"]
+    assert [r.name for r in rows] == ["소재", "대본", "제품 레퍼런스", "장면 생성", "조립", "오디오·업로드"]
     assert rows[1].commands == "script [있음] · compile [있음]"
     assert (rows[3].ready, rows[3].total) == (2, 2)      # render, score (8장)
     assert rows[3].models == "Gemini Omni Flash 1.2"

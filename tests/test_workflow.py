@@ -4,7 +4,7 @@ from ass.workflow import check_workflow, load_workflow, render_markdown, render_
 
 def test_workflow_has_six_stages_in_book_order():
     wf = load_workflow()
-    assert [s.name_ko for s in wf.stages] == ["소재", "대본", "제품 레퍼런스", "장면 생성", "오디오", "조립·업로드"]
+    assert [s.name_ko for s in wf.stages] == ["소재", "대본", "제품 레퍼런스", "장면 생성", "조립", "오디오·업로드"]
 
 
 def test_workflow_is_self_consistent(models_config):

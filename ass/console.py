@@ -60,6 +60,7 @@ class ConsoleApp:
         self.dry_run = tk.BooleanVar(value=True)
         self.variant = tk.StringVar(value=model.variant_labels()["base"])     # 시안 (8장). 장면 생성에만 쓰인다
         self.final = tk.BooleanVar(value=False)                         # 본 생성 (8장). 체크가 없으면 초안 해상도로 뽑는다
+        self.link = tk.StringVar(value=model.LINK_LABELS["none"])      # 장면 잇기 (9장). 장면 생성에만 쓰인다
         self.mode = tk.StringVar(value=model.MODE_LABELS["text"])      # 생성 모드 (7장). 장면 생성에만 쓰인다
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
@@ -244,6 +245,12 @@ class ConsoleApp:
                      values=list(model.variant_labels().values())).grid(row=7, column=1, columnspan=2, sticky="w", padx=6)
         ttk.Label(box, text="빛과 분위기만 바꾼 초안을 하나 더 뽑습니다. 본 생성에서는 여기서 고른 시안으로 통과한 초안을 찾습니다",
                   foreground=GREY).grid(row=7, column=3, columnspan=4, sticky="w")
+        ttk.Label(box, text="장면 잇기").grid(row=8, column=0, sticky="w", padx=6, pady=3)
+        link_box = ttk.Combobox(box, textvariable=self.link, state="readonly", width=26, values=list(model.LINK_LABELS.values()))
+        link_box.grid(row=8, column=1, columnspan=2, sticky="w", padx=6)
+        link_box.bind("<<ComboboxSelected>>", lambda _e: self.on_selection())
+        ttk.Label(box, text="앞 장면의 끝 그림에서 다음 장면을 시작하거나, 고른 장면의 뒤를 3~10초 잇습니다. "
+                            "[작업]의 “조립에 쓸 영상 고르기”에서 고른 영상이 있으면 그것을 씁니다", foreground=GREY).grid(row=8, column=3, columnspan=4, sticky="w")
         shot = load_policy("production_spec").data["shot"]
         ttk.Checkbutton(box, text=f"본 생성 ({shot.get('final_resolution', '720p')})", variable=self.final,
                         command=self.on_selection).grid(row=6, column=1, columnspan=2, sticky="w", padx=6)
@@ -445,7 +452,8 @@ class ConsoleApp:
                 try:
                     amount = model.paid_estimate(command, self.episode.get(), self.scene.get(),
                                                  self.duration.get(), self.dry_run.get(),
-                                                 final=command == "render" and self.final.get())
+                                                 final=command == "render" and self.final.get(),
+                                                 link=model.link_of(self.link.get()) if command == "render" else "none")
                     cost = f" · 이번 실행 추정 ${amount:.2f}" if amount else " · 요청만 확인합니다"
                 except (UnknownPrice, ValueError) as exc:
                     cost = f" · {exc}"
@@ -534,12 +542,21 @@ class ConsoleApp:
                     "승인하는 사람의 이름을 적으세요.", parent=self.root) or ""
                 if not approved_by.strip():
                     return
+            link = model.link_of(self.link.get()) if command == "render" else "none"
+            extend_prompt = ""
+            if link == "extend":
+                extend_prompt = simpledialog.askstring(
+                    "연장",
+                    "고른 장면의 영상 뒤를 잇습니다. 길이는 ‘길이’ 칸에서 3~10초를 고릅니다(고르지 않으면 10초).\n\n"
+                    "무엇이 이어지는지 영어 한 줄로 적으세요. 비워 두면 기본 문장만 보냅니다.", parent=self.root)
+                if extend_prompt is None:
+                    return
             runs = model.build_runs(command, episode, self.scene.get(), self.duration.get(), self.dry_run.get(),
                                     picks=self.picks, approved_by=approved_by.strip(),
                                     mode=model.mode_of(self.mode.get()), final=self.final.get(),
-                                    variant=model.variant_of(self.variant.get()))
+                                    variant=model.variant_of(self.variant.get()), link=link, extend_prompt=extend_prompt)
             cost = model.paid_estimate(command, episode, self.scene.get(), self.duration.get(), self.dry_run.get(),
-                                       final=command == "render" and self.final.get())
+                                       final=command == "render" and self.final.get(), link=link)
         except (UnknownPrice, ValueError) as exc:
             messagebox.showwarning("실행할 수 없습니다", str(exc))
             return

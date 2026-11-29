@@ -93,3 +93,37 @@ def test_연장은_3초에서_10초이고_id가_있어야_한다(project, capsys
     assert cli.main(["render", "--episode", "product_intro", "--scene", "1", "--extend", "--duration", "15", "--dry-run"]) == 2
     assert cli.main(["render", "--episode", "product_intro", "--scene", "1", "--extend", "20261129-090500", "--duration", "5", "--dry-run"]) == 0
     assert "합계" not in capsys.readouterr().out
+
+
+def test_콘솔의_장면_잇기는_같은_명령을_만든다(project):
+    from ass import console_model as model
+    work, out = project
+    kw = dict(example_dir=work)
+    assert model.build_runs("render", "product_intro", "2", link="prev", **kw) == [
+        ["render", "--episode", "product_intro", "--scene", "2", "--first-frame-from", "1", "--dry-run"]]
+    runs = model.build_runs("render", "product_intro", model.ALL_SCENES, link="prev", picks={"1": "20261128-102620"}, mode="reference", **kw)
+    assert "--first-frame-from" not in runs[0] and "--mode" in runs[0]            # 1번 장면은 그대로
+    assert runs[1][5:7] == ["--first-frame-from", "1=20261128-102620"] and "--mode" not in runs[1]
+    assert runs[2][5:7] == ["--first-frame-from", "2"]
+    with pytest.raises(ValueError):
+        model.build_runs("render", "product_intro", "1", link="prev", **kw)
+    assert model.build_runs("render", "product_intro", "1", "5", False, link="extend", extend_prompt=" The camera pulls back. ",
+                            picks={"1": "20261128-102620"}, final=True, **kw) == [
+        ["render", "--episode", "product_intro", "--scene", "1", "--extend", "20261128-102620", "--duration", "5",
+         "--extend-prompt", "The camera pulls back."]]
+    assert model.link_of(model.LINK_LABELS["extend"]) == "extend" and model.link_of("?") == "none"
+
+
+def test_본_생성은_앞_장면의_본_생성에서_프레임을_뽑는다(project, capsys):
+    work, out = project
+    fake_render(out, "serum_s01", "20261129-090000")                               # 720p 로 적힌 가짜 기록
+    folder = out / "renders" / "product_intro"
+    record = folder / "serum_s01.20261129-090000.api_run.json"
+    record.write_text(record.read_text(encoding="utf-8").replace("720p", "360p"), encoding="utf-8")
+    (out / "quality" / "product_intro").mkdir(parents=True)
+    (out / "quality" / "product_intro" / "serum_s02.20261129-091000.quality.json").write_text(json.dumps(
+        {"scene_id": "serum_s02", "run_id": "20261129-091000", "verdict": "pass", "mode": "image", "variant": None}), encoding="utf-8")
+    code = cli.main(["render", "--episode", "product_intro", "--scene", "2", "--final", "--first-frame-from", "1", "--dry-run"])
+    printed = capsys.readouterr().out
+    assert code == 2 and "1번 장면의 본 생성(720p)이 없다" in printed
+    assert cli.main(["render", "--episode", "product_intro", "--scene", "2", "--first-frame-from", "1", "--mode", "reference", "--dry-run"]) == 2
