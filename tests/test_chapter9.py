@@ -127,3 +127,16 @@ def test_본_생성은_앞_장면의_본_생성에서_프레임을_뽑는다(pro
     printed = capsys.readouterr().out
     assert code == 2 and "1번 장면의 본 생성(720p)이 없다" in printed
     assert cli.main(["render", "--episode", "product_intro", "--scene", "2", "--first-frame-from", "1", "--mode", "reference", "--dry-run"]) == 2
+
+
+def test_읽는_파일_미리보기는_조립과_같은_영상을_고른다(project):
+    from ass import console_model as model
+    work, out = project
+    fake_render(out, "serum_s01", "20261121-102015")                               # 720p 본 생성
+    fake_render(out, "serum_s01", "20261128-102620")                               # 더 최근의 360p 초안
+    record = out / "renders" / "product_intro" / "serum_s01.20261128-102620.api_run.json"
+    record.write_text(record.read_text(encoding="utf-8").replace("720p", "360p"), encoding="utf-8")
+    rows = model._assemble_files("product_intro", work.parent, work, cli.ROOT / "configs", out)
+    assert "20261121-102015" in rows[0].path and "본 생성(720p)" in rows[0].what
+    rows = model._assemble_files("product_intro", work.parent, work, cli.ROOT / "configs", out, picks={"1": "20261128-102620"})
+    assert "20261128-102620" in rows[0].path and "직접 고른 것" in rows[0].what

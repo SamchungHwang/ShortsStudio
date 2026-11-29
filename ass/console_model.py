@@ -361,9 +361,10 @@ def _assemble_files(episode: str, root: Path, example_dir: Path, config_dir: Pat
             continue
         try:
             picked = (picks or {}).get(str(n))
-            video, run_id = find_render(render_dir, spec.scene_id, picked)
+            final = load_policy("production_spec").data["shot"]["final_resolution"]      # 조립과 같은 규칙으로 고른다
+            video, run_id = find_render(render_dir, spec.scene_id, picked, None if picked else final)
             source = f"실행 {run_id}" if run_id else "실행 기록 없는 영상"
-            how = "직접 고른 것" if picked else "성공한 실행 가운데 가장 최근 것"
+            how = "직접 고른 것" if picked else f"본 생성({final}) 가운데 가장 최근 것"
             rows.append(_read_row("①", video, f"장면 {n} 영상 ({source}). {how}", root))
         except AssembleError:
             rows.append(FileRow(mark="①", kind="읽음", path=_rel(render_dir, root) + f"/{spec.scene_id}.<실행 시각>.mp4",
