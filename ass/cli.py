@@ -35,7 +35,7 @@ from ass import __version__
 from ass.guards.cost_guard import BudgetGuard, UnknownPrice, estimate_image_cost, estimate_text_cost, estimate_token_cost, estimate_video_cost, video_price_is_secondary
 from ass.policy import load_policy
 from ass import ledger
-from ass.production import (assembler, bible_lint, consistency, drafting, gen_mode, quality, image_client, omni_client, reference_sheet, retry, reuse,
+from ass.production import (assembler, bible_lint, connect, consistency, drafting, gen_mode, quality, image_client, omni_client, reference_sheet, retry, reuse,
                             text_client)
 from ass.production.claims_guard import ClaimsGuard
 from ass.production.grammar import check_grammar, storyboard_markdown
@@ -208,6 +208,29 @@ def cmd_render(args: argparse.Namespace) -> int:
         prompt, prompt_sha, label = compiled.prompt, compiled.prompt_sha256, scene.scene_id
         duration, aspect, episode = args.duration or scene.duration_s, args.aspect or scene.aspect_ratio, args.episode
 
+    if getattr(args, "extend", None):
+        if args.prompt:
+            print("[막힘] --extend 는 장면 사양으로 생성한 영상에 쓴다 (--prompt 와 함께 쓰지 않는다)")
+            return 2
+        return _render_extend(args, scene, spec, models, budget)
+    if getattr(args, "first_frame_from", None):                    # 앞 장면의 마지막 프레임에서 시작한다 (9장)
+        if args.prompt:
+            print("[막힘] --first-frame-from 은 장면 사양으로 생성할 때 쓴다")
+            return 2
+        try:
+            number, run = connect.parse_from(args.first_frame_from)
+            if not 1 <= number <= len(scenes) or number == args.scene:
+                raise connect.ConnectError(f"--first-frame-from 은 이 편의 다른 장면 번호다 (1~{len(scenes)})")
+            source, source_run = assembler.find_render(OUTPUT_DIR / "renders" / episode, scenes[number - 1].scene_id, run)
+            frames = load_policy("generation_modes").data["connect"]["frames_dir"]
+            args.first_frame = str(connect.extract_last_frame(
+                source, OUTPUT_DIR / "renders" / episode / frames / f"{scenes[number - 1].scene_id}.{source_run}.last.jpg"))
+        except (connect.ConnectError, assembler.AssembleError) as exc:
+            print(f"[막힘] {exc}")
+            return 2
+        args.mode = args.mode or "image"
+        print(f"첫 프레임: {number}번 장면 {source_run} 의 마지막 프레임 → {args.first_frame}")
+
     final_from = None
     if getattr(args, "final", False) and not args.prompt:          # 본 생성은 채점에서 통과한 초안이 있는 장면만
         scored = [d for (sid, _), d in sorted(quality.latest(OUTPUT_DIR / "quality" / episode).items())
@@ -360,6 +383,100 @@ def cmd_render(args: argparse.Namespace) -> int:
     record.output_path = result.video_path
     record.elapsed_s = result.elapsed_s
     print(f"\n저장: {result.video_path} ({result.bytes_written / 1e6:.1f}MB, {result.elapsed_s}초 소요)")
+    print(f"interaction id: {result.interaction_id}")
+    print(f"기록: {record.save(record_path)}")
+    return 0
+
+
+def _render_extend(args: argparse.Namespace, scene, spec, models, budget) -> int:
+    """생성한 장면의 뒤를 이어 붙인다 (9장). 결과는 renders/<편>/extend/ 에 둔다. 채점과 조립은 이 자리를 읽지 않는다."""
+    modes = load_policy("generation_modes")
+    conf = modes.data["extend"]
+    episode, label = args.episode, scene.scene_id
+    rows = [r for r in consistency.collect(OUTPUT_DIR / "renders" / episode, latest_only=False) if r.scene_id == label]
+    if args.extend != "latest":
+        rows = [r for r in rows if r.run_id == args.extend]
+    if not rows:
+        print(f"[막힘] {label}: 연장할 영상이 없다{'' if args.extend == 'latest' else ' (run ' + args.extend + ')'}. 먼저 장면을 생성한다.")
+        return 2
+    row = rows[-1]
+    if not row.interaction_id:
+        print(f"[막힘] {label} {row.run_id}: 실행 기록에 interaction id 가 없다. 다른 프로젝트에서 가져온 영상은 연장할 수 없다.")
+        return 2
+    seconds = args.duration or conf["default_s"]
+    try:
+        connect.check_seconds(seconds, modes.data)
+    except connect.ConnectError as exc:
+        print(f"[막힘] {exc}")
+        return 2
+    prompt = connect.extend_prompt(modes.data, args.extend_prompt)
+    violations = ClaimsGuard().find(prompt, "prompt")
+    if violations:
+        print("[막힘] 제품 표현 가드 위반: " + ", ".join(f"'{v.term}' [{v.category}]" for v in violations))
+        return 4
+    resolution = args.resolution or row.resolution or spec.data["shot"]["draft_resolution"]
+    model_id = models.data["video"]["id"]
+    request = omni_client.build_request(
+        prompt, model=model_id, duration_s=seconds, aspect_ratio=args.aspect or scene.aspect_ratio,
+        resolution=resolution, delivery=args.delivery, previous_interaction_id=row.interaction_id)
+    try:
+        cost = estimate_video_cost(seconds, resolution, models.data,
+                                   allow_secondary=budget.data.get("on_unknown_price") == "warn")
+    except UnknownPrice as exc:
+        print(f"[막힘] {exc}")
+        return 2
+    guard = BudgetGuard(_run_budget_usd(budget.data))
+    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stem = args.name or f"{label}.{row.run_id}.ext.{run_id}"
+    out_dir = OUTPUT_DIR / "renders" / episode / conf["dir"]
+    record = RunRecord(
+        run_id=run_id, purpose=f"ass render {episode} {label} extend", episode=episode, scene_id=label, model=model_id,
+        request=omni_client.summarize_request(request), prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        policy_hashes={p.name: p.policy_hash for p in (spec, models, budget, modes)},
+        estimated_cost_usd=cost, mode="extend",
+        inputs=[{"extends_run": row.run_id, "extends_interaction_id": row.interaction_id, "source_s": row.duration_s}],
+    )
+    total = row.duration_s + seconds
+    print(f"모델 {model_id} | 연장 {seconds}초 | {resolution} | 앞 영상 {label} {row.run_id} ({row.duration_s:.0f}초) | "
+          f"추정 ${cost:.2f} (실행 예산 ${guard.cap_usd:.2f})")
+    print("  추정은 이어 붙이는 길이만 셈했다. 연장이 어떻게 청구되는지는 확인하지 못했다.")
+    if video_price_is_secondary(resolution, models.data):
+        print(f"  {resolution} 의 단가는 공식 문서로 확인하지 못했다. 추정은 2차 자료의 값으로 셈했다.")
+    if total > conf["max_total_s_doc"]:
+        print(f"  합계 {total:.0f}초는 가이드의 상한 {conf['max_total_s_doc']}초를 넘는다. 막지 않는다. 거절되면 기록에 남는다.")
+    print(prompt)
+    record_path = out_dir / f"{stem}.api_run.json"
+    if args.dry_run:
+        record.status = "dry_run"
+        print(f"\n[dry-run] 호출하지 않았다. 기록: {record.save(record_path)}")
+        return 0
+    if not os.environ.get("GEMINI_API_KEY"):
+        print("\nGEMINI_API_KEY 가 없다. .env.example 을 .env 로 복사해 키를 넣는다. ass doctor 로 확인한다.")
+        return 2
+    api_version = models.data["video"].get("api_version", omni_client.DEFAULT_API_VERSION)
+    record.notes = f"api_version={api_version}"
+    try:                                   # 연장은 다시 시도하지 않는다. 한 번 부르고 결과를 그대로 적는다
+        guard.charge(cost, f"{label} 연장 {seconds}초 {resolution}")
+        record.attempts = 1
+        result = omni_client.generate(request, out_dir / f"{stem}.mp4", api_version=api_version)
+    except Exception as exc:
+        record.status = "error"
+        record.error = f"{type(exc).__name__}: {exc}"
+        print(f"\n실패: {record.error}")
+        hint = omni_client.explain_error(exc)
+        if hint:
+            print(f"조치: {hint}")
+        print(f"기록: {record.save(record_path)}")
+        return 1
+    record.interaction_id, record.output_path, record.elapsed_s = result.interaction_id, result.video_path, result.elapsed_s
+    print(f"\n저장: {result.video_path} ({result.bytes_written / 1e6:.1f}MB, {result.elapsed_s}초 소요)")
+    try:                                   # 돌아온 것이 이어 붙인 전체인지 새로 만든 부분인지는 길이로 안다
+        info = assembler.probe(Path(result.video_path))
+        record.notes += f"; returned_s={info.duration_s:.2f} {info.width}x{info.height}"
+        print(f"돌아온 영상의 길이: {info.duration_s:.2f}초, {info.width}x{info.height} "
+              f"(앞 영상 {row.duration_s:.0f}초 + 요청 {seconds}초 = {total:.0f}초)")
+    except assembler.AssembleError as exc:
+        print(f"길이를 재지 못했다: {exc}")
     print(f"interaction id: {result.interaction_id}")
     print(f"기록: {record.save(record_path)}")
     return 0
@@ -1131,6 +1248,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--views", default=None, help="reference 모드에서 제품마다 보낼 방향. 쉼표로 여럿 (기본은 generation_modes.yaml)")
     r.add_argument("--first-frame", default=None, help="image, frames 모드의 첫 프레임 이미지")
     r.add_argument("--last-frame", default=None, help="frames 모드의 끝 프레임 이미지")
+    r.add_argument("--first-frame-from", default=None, metavar="N[=RUN]",
+                   help="앞 장면 N 의 마지막 프레임을 첫 프레임으로 쓴다 (첫 프레임 모드). 기본은 그 장면의 가장 최근 영상")
+    r.add_argument("--extend", nargs="?", const="latest", default=None, metavar="RUN",
+                   help="이 장면의 생성한 영상 뒤를 이어 붙인다. --duration 3~10 (기본 10). 결과는 renders/<편>/extend/")
+    r.add_argument("--extend-prompt", default=None, help="연장 요청에 덧붙일 영어 한 줄 (무엇이 이어지는가)")
     r.add_argument("--approved-by", default=None, help="타사 제품이 나오는 장면을 승인하는 사람의 이름")
     r.add_argument("--final", action="store_true",
                    help="본 생성. 채점에서 통과한 초안이 있는 장면을 본 생성 해상도(production_spec 의 final_resolution)로 다시 뽑는다")

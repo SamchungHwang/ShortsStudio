@@ -1,6 +1,6 @@
 # generation_modes.yaml — 생성 모드와 레퍼런스 배분 (7장). `ass render --mode` 와 `ass consistency` 가 읽는다.
 # 태그와 선언의 문법은 Gemini API Omni 가이드(예제는 1.1 기준)에서 확인했다. 1.2 에서 같은지는 실제 호출로 확인한다 (E01, E12).
-version: "2026-11-26"
+version: "2026-11-29"
 default_mode: text
 send_task: false          # 가이드: task 는 프롬프트로 안 될 때만 쓴다 ("adds some constraints"). 기본은 보내지 않는다
 modes:
@@ -39,3 +39,15 @@ consistency:
     - {id: color, name_ko: 색, look_ko: "용기, 뚜껑, 라벨의 색이 같은가. 장면 사이에 달라지지 않는가"}
     - {id: label, name_ko: 라벨, look_ko: "라벨의 글자가 맞는가. 요청하지 않은 글자가 생기지 않았는가. 뭉개지지 않았는가"}
   marks: ["같다", "조금 다르다", "다르다", "안 보인다"]
+connect:
+  # 앞 장면의 마지막 프레임을 다음 장면의 첫 프레임으로 쓴다 (--first-frame-from). 첫 프레임 모드(image)로 생성한다.
+  frames_dir: frames                    # outputs/renders/<편>/frames/
+extend:
+  # 생성한 영상의 뒤를 이어 붙인다 (--extend). 가이드(예제는 1.1 기준): 한 번에 3~10초, 앞 영상의 마지막 10초를 문맥으로 쓴다.
+  # 합계 상한은 가이드가 40초라고 한다. 1.2 에서 15초 영상을 연장할 수 있는지, 상한이 몇 초인지는 실제 호출로 확인한다 (E11).
+  min_s: 3
+  max_s: 10
+  default_s: 10
+  max_total_s_doc: 40                   # 막지 않는다. 넘으면 알리기만 한다
+  dir: extend                           # outputs/renders/<편>/extend/. 채점과 조립이 읽지 않는 자리
+  prompt_en: "Extend this video. The scene continues in the same place with the same product, lighting and camera style. No new on-screen text. No people's faces."
