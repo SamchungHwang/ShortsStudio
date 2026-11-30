@@ -1,16 +1,38 @@
 # audio_policy.yaml — 내레이션, 배경 음악, 섞기 (10장). `ass voice`, `ass music` 이 읽는다.
 version: "2026-11-30"
 voice:
-  voice: Kore                            # Gemini TTS 의 미리 만들어진 목소리 이름. status: assumed — 한국어로 들어 보고 정한다 (E13)
+  # 내레이션의 목소리와 말투. `ass voice` 가 장면 사양의 구간마다 적힌 내레이션(narration_ko)을 한 줄씩 음성으로 만든다.
+  # 아래 voice 나 style_en 을 바꾸면 모든 줄을 다시 만든다(줄마다의 키에 둘이 들어 있다). 대본만 고치면 고친 줄만 다시 만든다.
+  voice: Kore                            # 목소리의 이름. Gemini TTS 에 미리 만들어져 있는 목소리 가운데 하나를 적는다.
+                                         #   Google AI Studio 에서 gemini-3.8-flash-tts 를 열고 한국어 문장으로 들어 본 뒤 고른다.
+                                         #   그 밖의 목소리 목록은 API 의 GET /v1beta/voices 로 받는다. 직접 만든 목소리는 voice_… 로 시작하는 ID 를 적는다.
+                                         #   Kore 는 문서의 예제에 나오는 이름이라 출발점으로 두었다. status: assumed — 한국어로 들어 보고 정한다 (E13)
   style_en: "Calm, clear and friendly. A product explainer speaking at an even, unhurried pace."
-  overflow_warn_s: 0.3                   # 음성이 구간보다 이만큼 넘게 길면 알린다. 자르거나 빠르게 돌리지 않는다. 대본을 줄인다
+                                         # 말투. 영어로 적는다. 요청의 speech_metadata.style 로 따로 보낸다.
+                                         #   읽을 글(narration_ko)에는 말투를 적지 않는다. 모델은 글에 적힌 것을 그대로 읽는다.
+                                         #   감정, 빠르기, 분위기를 적는다. 예: "Bright and energetic, slightly faster" / "Soft and reassuring, slow"
+                                         #   빠르기는 여기 적는 말로 유도할 뿐이다. 몇 초에 맞추라는 설정값은 없다
+  overflow_warn_s: 0.3                   # 음성이 구간(장면 사양의 start_s~end_s)보다 이 초만큼 넘게 길면 출력에 알린다.
+                                         #   알리기만 한다. 음성을 자르거나 빠르게 돌리지 않는다. 넘친 줄은 다음 줄과 겹쳐 들린다.
+                                         #   고치는 방법은 그 구간의 내레이션을 줄이는 것이다. 0 으로 두면 조금만 넘쳐도 알린다
 music:
   kind: full                             # full = models.yaml 의 music.id (전체 길이 곡) | clip = music.clip_id (30초 고정)
   prompt_en: "A {seconds}-second calm, bright, minimal background track for a short product explainer video. Soft piano and a light synth pad, slow steady tempo around 80 BPM, no build-up, no sudden changes."
   instrumental_en: "Instrumental only, no vocals."      # 가이드가 연주곡을 얻는 방법으로 적은 문장
   fade_out_s: 2.0                        # 편의 길이에서 자르고 끝을 이만큼 줄여 나간다
-mix:                                     # 섞는 크기(dB). 0 은 그대로. 비용 없음. 고치고 --mix-only 로 다시 섞는다
-  scene_audio_db: -8                     # 장면 영상에 딸린 소리(효과음, 현장음)
-  narration_db: 0
-  music_db: -22
-  output_name: mixed_45s                 # outputs/episodes/<편>/mixed_45s.mp4
+mix:
+  # 섞는 크기. 단위는 dB(데시벨)이고, 각 소리를 원래 크기에서 얼마나 줄이거나 키울지를 적는다.
+  #   0   = 받은 그대로
+  #   -6  = 들리는 크기가 대략 반 (진폭 기준 1/2)
+  #   -20 = 진폭 기준 1/10. 배경으로 깔리는 크기
+  #   양수 = 키운다. 소리가 찢어질 수 있으니 +3 을 넘기지 않는다
+  # 세 값은 서로의 비율로 듣는다. 내레이션을 기준(0)으로 두고 나머지 둘을 그 아래로 내리는 것이 기본이다.
+  # 섞기는 FFmpeg 가 한다. 비용이 없다. 값을 고친 뒤 콘솔의 [작업] → “소리 다시 섞기”
+  # (ass voice --episode <편> --mix-only)로 다시 섞어 듣는다. 내레이션과 음악을 다시 만들지 않는다.
+  scene_audio_db: -8                     # 장면 영상에 딸린 소리(효과음, 현장음). Omni 가 영상과 함께 만든 것이다.
+                                         #   말을 가리면 더 낮춘다(-12). 효과음이 살아야 하는 편이면 올린다(-4). 아예 빼려면 -60
+  narration_db: 0                        # 내레이션. 기준이므로 0 으로 둔다. 목소리가 작게 녹음돼 전체가 작으면 +2 ~ +3
+  music_db: -22                          # 배경 음악. 말이 음악에 묻히면 더 낮춘다(-26). 음악이 거의 안 들리면 올린다(-18).
+                                         #   말이 없는 구간에서도 같은 크기다. 말이 나올 때만 낮추는 처리는 하지 않는다
+  output_name: mixed_45s                 # 결과 파일의 이름. outputs/episodes/<편>/mixed_45s.mp4 와 mixed_45s.mix.json
+                                         #   조립한 draft_45s.mp4 는 그대로 남는다. 그림은 복사하고 소리만 새로 만든다

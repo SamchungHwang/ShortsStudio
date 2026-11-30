@@ -1,0 +1,107 @@
+{
+  "run_id": "20261130-095838",
+  "purpose": "ass voice product_intro",
+  "episode": "product_intro",
+  "scene_id": null,
+  "created_at": "2026-11-30T00:58:38.590795+00:00",
+  "model": "gemini-3.8-flash-tts",
+  "sdk": "google-genai",
+  "sdk_version": "3.6.1",
+  "python_version": "3.13.18",
+  "request": {
+    "model": "gemini-3.8-flash-tts",
+    "input": [
+      {
+        "type": "user_input",
+        "content": [
+          {
+            "type": "text",
+            "text": "오후만 되면 피부가 당긴다면",
+            "annotations": [
+              {
+                "type": "speech_metadata",
+                "style": "Calm, clear and friendly. A product explainer speaking at an even, unhurried pace."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "response_format": {
+      "type": "audio"
+    },
+    "generation_config": {
+      "speech_config": [
+        {
+          "voice": "Kore"
+        }
+      ]
+    }
+  },
+  "mode": "speech",
+  "inputs": [
+    {
+      "line": "serum_s01_b0",
+      "key": "adfff09f8279",
+      "chars": 12
+    },
+    {
+      "line": "serum_s01_b1",
+      "key": "05c279e650c3",
+      "chars": 18
+    },
+    {
+      "line": "serum_s01_b2",
+      "key": "d1b969660814",
+      "chars": 11
+    },
+    {
+      "line": "serum_s02_b0",
+      "key": "1e4d0a3945ab",
+      "chars": 8
+    },
+    {
+      "line": "serum_s02_b1",
+      "key": "e5e350e3a400",
+      "chars": 12
+    },
+    {
+      "line": "serum_s02_b2",
+      "key": "809c28fcfd1d",
+      "chars": 10
+    },
+    {
+      "line": "serum_s03_b0",
+      "key": "72664fe4d159",
+      "chars": 14
+    },
+    {
+      "line": "serum_s03_b1",
+      "key": "b350be7deac9",
+      "chars": 11
+    },
+    {
+      "line": "serum_s03_b2",
+      "key": "1596df2101e7",
+      "chars": 12
+    }
+  ],
+  "variant": null,
+  "approved_by": null,
+  "prompt_sha256": null,
+  "policy_hashes": {
+    "audio_policy": "e8dab71a84b7",
+    "models": "865cf2874f87",
+    "budget_policy": "42383c1d99a8"
+  },
+  "interaction_id": null,
+  "output_path": null,
+  "elapsed_s": null,
+  "estimated_cost_usd": 0.0203,
+  "billed_cost_usd": null,
+  "status": "dry_run",
+  "attempts": 0,
+  "attempt_errors": [],
+  "error": null,
+  "notes": null
+}

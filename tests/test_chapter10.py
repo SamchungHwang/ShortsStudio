@@ -46,7 +46,7 @@ def assembled(out, seconds=6):
                     "-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-shortest", "-pix_fmt", "yuv420p",
                     str(folder / "draft_45s.mp4")], check=True)
     (folder / "draft_45s.assembly.json").write_text(json.dumps({
-        "clips": [{"scene_id": f"serum_s0{n}", "used_s": seconds / 3} for n in (1, 2, 3)],
+        "clips": [{"scene_id": f"serum_s0{n}", "start_s": 0.0, "end_s": seconds / 3} for n in (1, 2, 3)],   # 조립 기록의 실제 꼴
         "result": {"duration_s": seconds, "has_audio": True}}), encoding="utf-8")
     return folder
 
@@ -150,6 +150,13 @@ def test_조립한_한_편이_없으면_소리만_만들어_둔다(project, caps
     monkeypatch.setattr(audio, "generate", fake_generate([]))
     assert cli.main(["voice", "--episode", "product_intro", "--scene", "1"]) == 0
     assert "조립한 한 편이 없다" in capsys.readouterr().out and len(list((out / "audio" / "product_intro" / "voice").glob("*.wav"))) == 3
+
+
+def test_조립_기록의_꼴은_조립기가_쓰는_것과_같다():
+    from ass.production.assembler import Clip, ClipInfo
+    dumped = Clip(scene_id="s", path="a.mp4", start_s=0.0, end_s=15.04,
+                  info=ClipInfo(duration_s=15.04, width=720, height=1280, fps=24, has_audio=True)).model_dump()
+    assert "start_s" in dumped and "end_s" in dumped and "used_s" not in dumped     # 섞기는 start_s, end_s 로 자리를 셈한다
 
 
 def test_섞는_명령은_그림을_다시_만들지_않는다(tmp_path):

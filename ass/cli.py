@@ -719,7 +719,7 @@ def _mix(episode: str, scenes, policy, *, dry_run: bool = False) -> int:
     offsets, at = {}, 0.0
     for clip in manifest["clips"]:
         offsets[clip["scene_id"]] = round(at, 2)
-        at += float(clip["used_s"])
+        at += float(clip["end_s"]) - float(clip["start_s"])       # 조립 기록에는 장면마다 쓴 구간의 시작과 끝이 남는다
     total = float((manifest.get("result") or {}).get("duration_s") or at)
     has_audio = bool((manifest.get("result") or {}).get("has_audio", True))
     made = _read_json(audio_dir / "narration.json").get("lines", {})
