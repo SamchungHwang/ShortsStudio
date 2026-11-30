@@ -88,14 +88,20 @@ speech:
   name: Gemini TTS
   role_ko: 한국어 내레이션
   id: gemini-3.8-flash-tts
-  api: generate_content        # 문서 예제 기준
+  api: interactions            # 음성 생성 가이드의 예제 기준 (2026-11-30 확인). google-genai 2.25.0 이상
   chapters: "10"
   price: null
+  price_usd_per_second: null             # 공식 가격표에서 이 모델의 줄을 읽지 못했다 (2026-11-30)
+  price_usd_per_second_secondary: 0.00045   # 2차 자료 여러 곳: 음성 출력 100만 토큰에 $9(2026-12-31까지), 그 뒤 $18. 1초 = 25토큰. 높은 쪽으로 셈했다
   confirmed:
     - "모델 ID gemini-3.8-flash-tts, 단일·다중 화자 음성 생성"
+    - "요청의 꼴: input 에 읽을 글 그대로, 말투는 speech_metadata.style, 목소리는 generation_config.speech_config"
+    - "기본 출력은 WAV (audio/wav). 입력 8,192 토큰, 출력 16,384 토큰까지"
+    - "130개가 넘는 언어. 목록에 한국어가 있다"
   unverified:
     - "한국어 품질, 15초 구간 길이 맞춤, 단가 (E13)"
-  source: "Gemini API 음성 생성 문서"
+    - "말하는 빠르기나 길이를 정하는 설정값. 문서에 없다"
+  source: "Gemini API 음성 생성 가이드, gemini-3.8-flash-tts 모델 페이지"
 
 music:
   name: Lyria 3.5
@@ -105,12 +111,18 @@ music:
   api: interactions
   chapters: "10"
   price: null
+  price_usd_per_song:                    # 곡 단위로 청구된다
+    full: 0.08                           # Lyria 3.5 (Full Song). 가격표의 검색 발췌에서 읽었다. 가격표를 직접 열어서는 이 줄을 찾지 못했다 (2026-11-30)
+    clip: 0.04                           # Lyria 3 Clip Preview (30초). 가격표에서 확인
   confirmed:
     - "모델 ID lyria-3.5 (가사와 보컬이 있는 전체 길이의 곡), lyria-3-clip-preview (30초 클립)"
-    - "출력은 MP3"
+    - "출력은 MP3. 클립은 늘 30초. 전체 길이 곡의 길이는 프롬프트로 유도할 뿐 정할 수 없다"
+    - "연주곡은 프롬프트에 Instrumental only, no vocals. 를 적어 얻는다 (가이드)"
+    - "만든 소리에는 SynthID 워터마크가 들어간다. 여러 턴에 걸쳐 고치는 것은 되지 않는다"
   unverified:
-    - "보컬 없는 연주곡만 안정적으로 얻는 방법, 단가"
-  source: "Gemini API 음악 생성 문서, Lyria 3.5 모델 페이지"
+    - "lyria-3.5 가 가이드의 예제(lyria-3-clip-preview, lyria-3-pro-preview)와 같은 요청을 받는가"
+    - "연주곡 지시가 늘 지켜지는가"
+  source: "Gemini API 음악 생성 가이드(Interactions), 가격표"
 
 text:
   name: Gemini 3.8 Flash

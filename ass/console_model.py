@@ -11,7 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ass.guards.cost_guard import UnknownPrice, estimate_image_cost, estimate_video_cost
+from ass.guards.cost_guard import UnknownPrice, estimate_image_cost, estimate_video_cost, estimate_music_cost, estimate_speech_cost
 from ass.policy import load_policy
 from ass.production.product_bible import load_product_bible
 from ass.production.scene_compiler import CompileError, compile_scene
@@ -20,7 +20,7 @@ from ass import settings
 from ass.settings import CONFIG_DIR, EXAMPLE_DIR, OUTPUT_DIR, ROOT
 from ass.workflow import Workflow
 
-RUNNABLE = ("compile", "sheet", "render", "score", "assemble")      # 콘솔의 [실행] 으로 돌릴 수 있는 명령
+RUNNABLE = ("compile", "sheet", "render", "score", "assemble", "voice", "music")      # 콘솔의 [실행] 으로 돌릴 수 있는 명령
 ALL_SCENES = "전체"
 SPEC_DURATION = "장면 사양대로"
 
@@ -134,6 +134,11 @@ def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
         if scene != ALL_SCENES and len(picked) == 1:
             argv += ["--scene", str(picked[0][0])]
         return [argv + (["--dry-run"] if dry_run else [])]
+    if command == "voice":                    # 장면을 고르면 그 장면의 줄만 만든다 (10장)
+        argv = ["voice", "--episode", episode] + ([] if scene == ALL_SCENES else ["--scene", scene])
+        return [argv + (["--dry-run"] if dry_run else [])]
+    if command == "music":
+        return [["music", "--episode", episode] + (["--dry-run"] if dry_run else [])]
     if command == "assemble":
         argv = ["assemble", "--episode", episode]
         for n, run_id in sorted((picks or {}).items()):       # 장면 번호=실행. 고르지 않은 장면은 가장 최근 것
@@ -150,9 +155,15 @@ def paid_estimate(command: str, episode: str, scene: str = ALL_SCENES,
                   duration: str = SPEC_DURATION, dry_run: bool = True,
                   example_dir: Path = EXAMPLE_DIR, final: bool = False, link: str = "none") -> float:
     """이 실행의 추정 비용(USD). 비용이 들지 않으면 0. 단가를 모르면 UnknownPrice."""
-    if dry_run or command not in ("render", "sheet"):
+    if dry_run or command not in ("render", "sheet", "voice", "music"):
         return 0.0
     models = load_policy("models").data
+    if command == "music":
+        return estimate_music_cost(load_policy("audio_policy").data["music"]["kind"], models)
+    if command == "voice":                    # 이미 만든 줄은 다시 만들지 않으므로 실제로는 이보다 적을 수 있다
+        seconds = sum(b.end_s - b.start_s for _, s in _selected(load_episode(episode, example_dir), scene)
+                      for b in s.beats if b.narration_ko)
+        return estimate_speech_cost(seconds, models)
     if command == "sheet":
         recipe = load_policy("reference_sheet").data
         count = len(recipe["views"]) * len(episode_products(episode, example_dir))
@@ -294,6 +305,8 @@ def command_files(command: str, episode: str, scene: str = ALL_SCENES, *, root: 
         return _assemble_files(episode, root, example_dir, config_dir, output_dir, picks)
     if command == "sheet" and episode:
         return _sheet_files(episode, root, example_dir, config_dir, output_dir)
+    if command in ("voice", "music") and episode:
+        return _audio_files(command, episode, root, example_dir, config_dir, output_dir)
     if command not in ("compile", "render") or not episode:
         return []
     folder = example_dir / "episodes" / episode
@@ -343,6 +356,30 @@ def command_files(command: str, episode: str, scene: str = ALL_SCENES, *, root: 
                                 what="생성된 영상 (요청만 확인할 때는 만들지 않는다)", status="실행하면 생김", exists=False))
             rows.append(FileRow(mark="→", kind="씀", path=_rel(out, root) + f"/{sid}.<실행 시각>.api_run.json",
                                 what="실행 기록: 요청, 추정 비용, 정책 버전", status="실행하면 생김", exists=False))
+    return rows
+
+
+def _audio_files(command: str, episode: str, root: Path, example_dir: Path, config_dir: Path, output_dir: Path) -> list[FileRow]:
+    """ass voice, ass music 이 읽고 쓰는 파일 (10장)."""
+    rows: list[FileRow] = []
+    if command == "voice":
+        for n, path in enumerate(sorted((example_dir / "episodes" / episode).glob("scene_*.yaml")), 1):
+            rows.append(_read_row("①", path, f"장면 {n}의 구간마다 적힌 내레이션", root))
+    name = str(load_policy("assemble_recipe").data.get("output_name", "draft_45s"))
+    mixed = str(load_policy("audio_policy").data["mix"]["output_name"])
+    episode_dir, audio_dir = output_dir / "episodes" / episode, output_dir / "audio" / episode
+    rows.append(_read_row("②", episode_dir / f"{name}.mp4", "조립한 한 편. 여기에 소리를 입힌다. 없으면 소리만 만들어 둔다", root, optional=True))
+    rows.append(_read_row("③", config_dir / "audio_policy.yaml", "목소리와 말투, 음악 프롬프트, 섞는 크기", root))
+    rows.append(_read_row("④", config_dir / "models.yaml", "모델 ID 와 단가", root))
+    if command == "voice":
+        rows.append(_write_row(audio_dir / "voice" / "<줄>.<키>.wav", "내레이션 한 줄에 파일 하나", root))
+        rows.append(_write_row(audio_dir / "narration.json", "줄마다 만든 파일과 길이", root))
+    else:
+        rows.append(_write_row(audio_dir / "music.<실행 시각>.mp3", "배경 음악 한 곡", root))
+        rows.append(_write_row(audio_dir / "music.json", "섞을 때 쓰는 곡", root))
+    rows.append(_write_row(audio_dir / f"{command}.<실행 시각>.api_run.json", "실행 기록", root))
+    rows.append(_write_row(episode_dir / f"{mixed}.mp4", "소리를 입힌 한 편. 그림은 조립한 것 그대로", root))
+    rows.append(_write_row(episode_dir / f"{mixed}.mix.json", "무엇을 어떤 크기로 섞었는지", root))
     return rows
 
 

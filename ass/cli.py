@@ -32,10 +32,10 @@ import sys
 from datetime import datetime
 
 from ass import __version__
-from ass.guards.cost_guard import BudgetGuard, UnknownPrice, estimate_image_cost, estimate_text_cost, estimate_token_cost, estimate_video_cost, video_price_is_secondary
+from ass.guards.cost_guard import BudgetExceeded, BudgetGuard, UnknownPrice, estimate_image_cost, estimate_music_cost, estimate_speech_cost, estimate_text_cost, estimate_token_cost, estimate_video_cost, video_price_is_secondary
 from ass.policy import load_policy
 from ass import ledger
-from ass.production import (assembler, bible_lint, connect, consistency, drafting, gen_mode, quality, image_client, omni_client, reference_sheet, retry, reuse,
+from ass.production import (assembler, audio, bible_lint, connect, consistency, drafting, gen_mode, quality, image_client, omni_client, reference_sheet, retry, reuse,
                             text_client)
 from ass.production.claims_guard import ClaimsGuard
 from ass.production.grammar import check_grammar, storyboard_markdown
@@ -679,6 +679,258 @@ def cmd_reuse(args: argparse.Namespace) -> int:
     return 0
 
 
+def _audio_dirs(episode: str) -> tuple[Path, Path]:
+    return OUTPUT_DIR / "audio" / episode, OUTPUT_DIR / "episodes" / episode
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _audio_budget(cost: float, episode: str, budget, label: str) -> int:
+    """실행 예산과 편 예산을 본다. 넘으면 3."""
+    try:
+        BudgetGuard(_run_budget_usd(budget.data)).charge(cost, label)
+    except BudgetExceeded as exc:
+        print(f"[막힘] {exc}")
+        return 3
+    spent = ledger.summarize(ledger.collect(OUTPUT_DIR, episode))
+    cap = float(os.environ.get("ASS_EPISODE_BUDGET_USD", "").strip() or budget.data["episode_budget_usd"])
+    used = spent.ok_usd + spent.failed_usd
+    if used + cost > cap:
+        print(f"[막힘] 이 편의 예산 상한을 넘는다. 지금까지 추정 ${used:.2f} + 이번 ${cost:.2f} > 상한 ${cap:.2f}")
+        return 3
+    return 0
+
+
+def _mix(episode: str, scenes, policy, *, dry_run: bool = False) -> int:
+    """조립한 한 편에 내레이션과 음악을 섞는다. 그림은 다시 만들지 않는다. 비용 없음."""
+    recipe = load_policy("assemble_recipe")
+    audio_dir, out_dir = _audio_dirs(episode)
+    name = recipe.data["output_name"]
+    video, manifest = out_dir / f"{name}.mp4", _read_json(out_dir / f"{name}.assembly.json")
+    if not video.is_file() or not manifest.get("clips"):
+        print(f"\n[섞기] 조립한 한 편이 없다 ({video.name}). 소리는 만들어 두었다. ass assemble --episode {episode} 뒤에 "
+              f"ass voice --episode {episode} --mix-only 로 섞는다.")
+        return 0
+    offsets, at = {}, 0.0
+    for clip in manifest["clips"]:
+        offsets[clip["scene_id"]] = round(at, 2)
+        at += float(clip["used_s"])
+    total = float((manifest.get("result") or {}).get("duration_s") or at)
+    has_audio = bool((manifest.get("result") or {}).get("has_audio", True))
+    made = _read_json(audio_dir / "narration.json").get("lines", {})
+    model_id = load_policy("models").data["speech"]["id"]
+    lines, stale = [], []
+    for line in audio.narration_lines(scenes, policy.data, model_id):
+        entry = made.get(line.id)
+        if entry and entry.get("key") == line.key and Path(entry["path"]).is_file():
+            line.path, line.duration_s = entry["path"], entry.get("duration_s")
+            lines.append(line)
+        elif entry:
+            stale.append(line.id)
+    audio.place(lines, offsets)
+    music_doc = _read_json(audio_dir / "music.json")
+    music = Path(music_doc["path"]) if music_doc.get("path") and Path(music_doc["path"]).is_file() else None
+    if music is not None and not (audio_dir / f"music.{music_doc.get('run_id')}.api_run.json").is_file():
+        print("[섞기] 음악 파일에 실행 기록이 없다. ass music 으로 만든 음악만 섞는다 (음악 출처 통제).")
+        music = None
+    out = out_dir / f"{policy.data['mix']['output_name']}.mp4"
+    try:
+        command = audio.mix_command(video, has_audio, lines, music, out, total, policy.data, recipe.data, assembler._tool("ffmpeg"))
+    except audio.AudioError as exc:
+        print(f"\n[섞기] {exc}")
+        return 0
+    mix = policy.data["mix"]
+    print(f"\n섞기: {video.name} + 내레이션 {len(lines)}줄 + 음악 {'있음' if music else '없음'} "
+          f"(장면 소리 {mix['scene_audio_db']}dB, 내레이션 {mix['narration_db']}dB, 음악 {mix['music_db']}dB)")
+    if stale:
+        print(f"[주의] 대본이나 목소리가 바뀌어 섞지 않은 줄: {', '.join(stale)}. ass voice 로 다시 만든다.")
+    if dry_run:
+        print("[dry-run] FFmpeg 를 실행하지 않았다.")
+        return 0
+    result = __import__("subprocess").run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"[섞기] FFmpeg 가 실패했다: {result.stderr.strip().splitlines()[-1:]}")
+        return 2
+    info = assembler.probe(out)
+    (out_dir / f"{mix['output_name']}.mix.json").write_text(json.dumps({
+        "episode": episode, "video": str(video), "output": str(out), "total_s": total, "levels_db": mix,
+        "narration": [l.model_dump() for l in lines], "music": music_doc if music else None,
+        "policy_hashes": {policy.name: policy.policy_hash, recipe.name: recipe.policy_hash},
+        "created_at": datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"저장: {out} ({info.duration_s:.2f}초, {info.size_bytes / 1e6:.1f}MB). 그림은 {video.name} 그대로다.")
+    return 0
+
+
+def cmd_voice(args: argparse.Namespace) -> int:
+    """내레이션을 줄마다 만들어 조립한 한 편에 입힌다 (10장)."""
+    policy, models, budget = load_policy("audio_policy"), load_policy("models"), load_policy("budget_policy")
+    scenes = _load_episode(args.episode)
+    if args.mix_only:
+        return _mix(args.episode, scenes, policy, dry_run=args.dry_run)
+    speech = models.data["speech"]
+    voice, style = policy.data["voice"]["voice"], policy.data["voice"]["style_en"]
+    lines = audio.narration_lines(scenes, policy.data, speech["id"])
+    if args.scene:
+        lines = [l for l in lines if l.scene_id == scenes[args.scene - 1].scene_id]
+    if not lines:
+        print("내레이션이 적힌 구간이 없다. 장면 사양의 narration_ko 를 본다.")
+        return 2
+    for line in lines:                                       # 내레이션도 제품 표현 가드를 지난다
+        violations = ClaimsGuard().find(line.text, "narration")
+        if violations:
+            print(f"[막힘] {line.id}: 제품 표현 가드 위반 " + ", ".join(f"'{v.term}' [{v.category}]" for v in violations))
+            return 4
+    audio_dir, _ = _audio_dirs(args.episode)
+    manifest_path = audio_dir / "narration.json"
+    made = _read_json(manifest_path).get("lines", {})
+    todo = []
+    for line in lines:
+        entry = made.get(line.id)
+        if not args.force and entry and entry.get("key") == line.key and Path(entry["path"]).is_file():
+            line.path, line.duration_s = entry["path"], entry.get("duration_s")
+        else:
+            todo.append(line)
+    try:
+        cost = estimate_speech_cost(sum(l.slot_s for l in todo), models.data,
+                                    allow_secondary=budget.data.get("on_unknown_price") == "warn")
+    except UnknownPrice as exc:
+        print(f"[막힘] {exc}")
+        return 2
+    print(f"모델 {speech['id']} | 목소리 {voice} | 내레이션 {len(lines)}줄 가운데 새로 만들 것 {len(todo)}줄 | 추정 ${cost:.4f}")
+    if todo and speech.get("price_usd_per_second") is None:
+        print("  음성의 단가는 공식 가격표로 확인하지 못했다. 추정은 2차 자료의 값으로, 구간 길이만큼 말한다고 치고 셈했다.")
+    print(f"  말투: {style}")
+    for line in lines:
+        print(f"  {line.id:<18}{line.start_s:>4g}~{line.end_s:<4g}초  {line.chars:>3}자  {'새로' if line in todo else '그대로'}  {line.text}")
+    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    request = audio.speech_request(todo[0].text, model=speech["id"], voice=voice, style=style) if todo else {}
+    record = RunRecord(
+        run_id=run_id, purpose=f"ass voice {args.episode}", episode=args.episode, model=speech["id"], request=request,
+        policy_hashes={p.name: p.policy_hash for p in (policy, models, budget)}, estimated_cost_usd=cost, mode="speech",
+        inputs=[{"line": l.id, "key": l.key, "chars": l.chars} for l in todo])
+    record_path = audio_dir / f"voice.{run_id}.api_run.json"
+    if args.dry_run:
+        record.status = "dry_run"
+        if todo:
+            print("\n첫 줄의 요청:")
+            print(json.dumps(request, ensure_ascii=False, indent=2))
+        print(f"\n[dry-run] 호출하지 않았다. 기록: {record.save(record_path)}")
+        return 0
+    if todo:
+        if not os.environ.get("GEMINI_API_KEY"):
+            print("\nGEMINI_API_KEY 가 없다. .env.example 을 .env 로 복사해 키를 넣는다. ass doctor 로 확인한다.")
+            return 2
+        blocked = _audio_budget(cost, args.episode, budget, f"내레이션 {len(todo)}줄")
+        if blocked:
+            return blocked
+        elapsed = 0.0
+        for line in todo:
+            out = audio_dir / "voice" / f"{line.id}.{line.key}.wav"
+            try:
+                record.attempts += 1
+                result = audio.generate(audio.speech_request(line.text, model=speech["id"], voice=voice, style=style), out)
+                line.path, line.duration_s = str(out), audio.duration_of(out)
+            except Exception as exc:
+                record.status, record.error, record.elapsed_s = "error", f"{line.id}: {type(exc).__name__}: {exc}", round(elapsed, 2)
+                print(f"\n실패: {record.error}")
+                hint = omni_client.explain_error(exc)
+                if hint:
+                    print(f"조치: {hint}")
+                print(f"기록: {record.save(record_path)}")
+                return 1
+            elapsed += result.elapsed_s
+            made[line.id] = {"key": line.key, "path": line.path, "duration_s": line.duration_s, "text": line.text, "run_id": run_id}
+            audio_dir.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(json.dumps({"voice": voice, "style": style, "model": speech["id"], "lines": made},
+                                                ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        record.elapsed_s, record.output_path = round(elapsed, 2), str(audio_dir / "voice")
+        print(f"\n만든 음성 {len(todo)}줄 ({elapsed:.1f}초 소요). 기록: {record.save(record_path)}")
+    warn = float(policy.data["voice"]["overflow_warn_s"])
+    print(f"\n{'줄':<18}{'구간':>6}{'음성':>8}{'넘침':>7}")
+    for line in lines:
+        if line.duration_s is not None:
+            print(f"{line.id:<18}{line.slot_s:>5g}초{line.duration_s:>7.2f}초{line.over_s:>6.2f}초"
+                  f"{'  ← 구간보다 길다. 대본을 줄인다' if line.over_s > warn else ''}")
+    rate = audio.chars_per_second(lines)
+    if rate:
+        print(f"읽은 빠르기: 1초에 {rate}자 (공백 제외). production_spec.yaml 의 narration_max_chars_per_s 와 견준다.")
+    return _mix(args.episode, scenes, policy)
+
+
+def cmd_music(args: argparse.Namespace) -> int:
+    """배경 음악을 한 곡 만들어 조립한 한 편에 입힌다 (10장)."""
+    policy, models, budget = load_policy("audio_policy"), load_policy("models"), load_policy("budget_policy")
+    scenes = _load_episode(args.episode)
+    if args.mix_only:
+        return _mix(args.episode, scenes, policy, dry_run=args.dry_run)
+    kind = "clip" if args.clip else policy.data["music"]["kind"]
+    model_id = models.data["music"]["clip_id" if kind == "clip" else "id"]
+    audio_dir, out_dir = _audio_dirs(args.episode)
+    assembled = _read_json(out_dir / f"{load_policy('assemble_recipe').data['output_name']}.assembly.json")
+    total = float((assembled.get("result") or {}).get("duration_s") or sum(s.duration_s for s in scenes))
+    prompt = audio.music_prompt(policy.data, total)
+    try:
+        cost = estimate_music_cost(kind, models.data)
+    except UnknownPrice as exc:
+        print(f"[막힘] {exc}")
+        return 2
+    request = audio.music_request(prompt, model=model_id)
+    print(f"모델 {model_id} | 한 곡 | 편의 길이 {total:.2f}초 | 추정 ${cost:.2f}")
+    if kind == "clip":
+        print(f"  클립 모델은 늘 30초다. 편의 길이 {total:.0f}초보다 짧아 뒤쪽에는 음악이 없다. 분위기를 싸게 들어 보는 데 쓴다.")
+    else:
+        print("  곡의 길이는 프롬프트로 유도할 뿐 정할 수 없다. 섞을 때 편의 길이에서 자르고 끝을 줄여 나간다.")
+    print(prompt)
+    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    record = RunRecord(
+        run_id=run_id, purpose=f"ass music {args.episode}", episode=args.episode, model=model_id, request=request,
+        prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        policy_hashes={p.name: p.policy_hash for p in (policy, models, budget)}, estimated_cost_usd=cost, mode="music")
+    record_path = audio_dir / f"music.{run_id}.api_run.json"
+    if args.dry_run:
+        record.status = "dry_run"
+        print(f"\n[dry-run] 호출하지 않았다. 기록: {record.save(record_path)}")
+        return 0
+    if not os.environ.get("GEMINI_API_KEY"):
+        print("\nGEMINI_API_KEY 가 없다. .env.example 을 .env 로 복사해 키를 넣는다. ass doctor 로 확인한다.")
+        return 2
+    blocked = _audio_budget(cost, args.episode, budget, "배경 음악 한 곡")
+    if blocked:
+        return blocked
+    out = audio_dir / f"music.{run_id}.mp3"
+    try:
+        record.attempts = 1
+        result = audio.generate(request, out)
+        seconds = audio.duration_of(out)
+    except Exception as exc:
+        record.status, record.error = "error", f"{type(exc).__name__}: {exc}"
+        print(f"\n실패: {record.error}")
+        hint = omni_client.explain_error(exc)
+        if hint:
+            print(f"조치: {hint}")
+        print(f"기록: {record.save(record_path)}")
+        return 1
+    record.interaction_id, record.output_path, record.elapsed_s = result.interaction_id, str(out), result.elapsed_s
+    record.notes = f"returned_s={seconds}"
+    print(f"\n저장: {out} ({seconds:.2f}초, {result.bytes_written / 1e6:.1f}MB, {result.elapsed_s}초 소요)")
+    if seconds < total:
+        print(f"[주의] 곡이 편보다 {total - seconds:.1f}초 짧다. 뒤쪽에는 음악이 없다.")
+    if result.text:
+        print("모델이 함께 돌려준 글(가사나 구성). 가사가 보이면 연주곡 지시가 지켜지지 않은 것이다. 들어 보고 다시 뽑는다:")
+        for text_line in result.text.strip().splitlines()[:6]:
+            print(f"  {text_line}")
+    (audio_dir / "music.json").write_text(json.dumps(
+        {"run_id": run_id, "path": str(out), "duration_s": seconds, "model": model_id, "kind": kind, "prompt": prompt},
+        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"기록: {record.save(record_path)}")
+    return _mix(args.episode, scenes, policy)
+
+
 def cmd_assemble(args: argparse.Namespace) -> int:
     """장면 영상을 차례로 이어 붙여 초안 한 편을 만든다. API를 호출하지 않는다."""
     spec = load_policy("production_spec")
@@ -1288,6 +1540,21 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--name", default=None, help="결과 파일 이름(확장자 없이). 기본은 레시피의 output_name")
     a.add_argument("--dry-run", action="store_true", help="FFmpeg 를 실행하지 않고 계획과 명령만 출력")
     a.set_defaults(func=cmd_assemble)
+
+    v = sub.add_parser("voice", help="내레이션을 줄마다 만들어 조립한 한 편에 입힌다 (10장)")
+    v.add_argument("--episode", default="product_intro")
+    v.add_argument("--scene", type=int, default=None, help="한 장면의 줄만 만든다. 기본은 전체")
+    v.add_argument("--force", action="store_true", help="글과 목소리가 그대로인 줄도 다시 만든다")
+    v.add_argument("--mix-only", action="store_true", help="새로 만들지 않고 있는 소리로 다시 섞는다 (비용 없음)")
+    v.add_argument("--dry-run", action="store_true", help="호출하지 않고 줄과 요청만 출력")
+    v.set_defaults(func=cmd_voice)
+
+    mu = sub.add_parser("music", help="배경 음악을 한 곡 만들어 조립한 한 편에 입힌다 (10장)")
+    mu.add_argument("--episode", default="product_intro")
+    mu.add_argument("--clip", action="store_true", help="30초 클립 모델로 만든다. 싸게 분위기를 들어 볼 때")
+    mu.add_argument("--mix-only", action="store_true", help="새로 만들지 않고 있는 소리로 다시 섞는다 (비용 없음)")
+    mu.add_argument("--dry-run", action="store_true", help="호출하지 않고 프롬프트만 출력")
+    mu.set_defaults(func=cmd_music)
 
     b = sub.add_parser("bible", help="제품 바이블을 점검한다 (비용 없음)")
     b.add_argument("--product", default=None, help="한 제품만 볼 때. 기본은 전체")

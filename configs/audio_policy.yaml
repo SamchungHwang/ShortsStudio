@@ -1,0 +1,16 @@
+# audio_policy.yaml — 내레이션, 배경 음악, 섞기 (10장). `ass voice`, `ass music` 이 읽는다.
+version: "2026-11-30"
+voice:
+  voice: Kore                            # Gemini TTS 의 미리 만들어진 목소리 이름. status: assumed — 한국어로 들어 보고 정한다 (E13)
+  style_en: "Calm, clear and friendly. A product explainer speaking at an even, unhurried pace."
+  overflow_warn_s: 0.3                   # 음성이 구간보다 이만큼 넘게 길면 알린다. 자르거나 빠르게 돌리지 않는다. 대본을 줄인다
+music:
+  kind: full                             # full = models.yaml 의 music.id (전체 길이 곡) | clip = music.clip_id (30초 고정)
+  prompt_en: "A {seconds}-second calm, bright, minimal background track for a short product explainer video. Soft piano and a light synth pad, slow steady tempo around 80 BPM, no build-up, no sudden changes."
+  instrumental_en: "Instrumental only, no vocals."      # 가이드가 연주곡을 얻는 방법으로 적은 문장
+  fade_out_s: 2.0                        # 편의 길이에서 자르고 끝을 이만큼 줄여 나간다
+mix:                                     # 섞는 크기(dB). 0 은 그대로. 비용 없음. 고치고 --mix-only 로 다시 섞는다
+  scene_audio_db: -8                     # 장면 영상에 딸린 소리(효과음, 현장음)
+  narration_db: 0
+  music_db: -22
+  output_name: mixed_45s                 # outputs/episodes/<편>/mixed_45s.mp4

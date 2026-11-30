@@ -79,6 +79,30 @@ def estimate_token_cost(tokens: dict[str, int], models_config: dict[str, Any]) -
                  + (tokens["output"] + tokens.get("thought", 0)) * float(price_out) / 1e6, 4)
 
 
+def estimate_speech_cost(seconds: float, models_config: dict[str, Any], allow_secondary: bool | None = None) -> float:
+    """내레이션의 추정 비용(USD) = 음성 길이(초) × 초당 단가. 단가는 공식 가격표에서 읽지 못해 2차 자료의 값이다."""
+    speech = models_config.get("speech") or {}
+    unit = speech.get("price_usd_per_second")
+    if unit is None and allow_secondary is None:
+        from ass.policy import load_policy
+        allow_secondary = load_policy("budget_policy").data.get("on_unknown_price") == "warn"
+    if unit is None and allow_secondary:
+        unit = speech.get("price_usd_per_second_secondary")
+    if unit is None:
+        raise UnknownPrice(
+            "음성 모델의 단가가 확인되지 않았다. configs/models.yaml 의 speech 에 확인된 값을 넣은 뒤 호출한다. "
+            "2차 자료의 단가로 어림하고 진행하려면 configs/budget_policy.yaml 의 on_unknown_price 를 warn 으로 바꾼다.")
+    return round(seconds * float(unit), 4)
+
+
+def estimate_music_cost(kind: str, models_config: dict[str, Any]) -> float:
+    """음악 한 곡의 값(USD). 곡 단위로 청구된다. kind 는 full 또는 clip."""
+    unit = ((models_config.get("music") or {}).get("price_usd_per_song") or {}).get(kind)
+    if unit is None:
+        raise UnknownPrice(f"음악({kind})의 단가가 없다. configs/models.yaml 의 music.price_usd_per_song 을 확인한다")
+    return float(unit)
+
+
 class BudgetGuard:
     """누적 추정 비용이 상한을 넘지 않게 지킨다."""
 

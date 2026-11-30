@@ -101,7 +101,7 @@ ass console                콘솔이 그 프로젝트로 열린다
 | `ass render` | 장면을 Omni 로 생성하고 실행 기록을 남김. `--mode reference`, `--variant`, `--final`, `--resolution`, `--approved-by`, `--dry-run` | 2·4·7·8 | 있음. 글만 모드의 720p 와 360p 는 실제 호출 확인. 레퍼런스 모드와 본 생성은 아직 |
 | `ass score` | 초안을 글 모델에게 보여 주고 통과·다시 뽑기·사람 검토를 판정 | 8 | 있음. 실제 호출 확인 (2026-11-28) |
 | `ass assemble` | 본 생성 해상도의 장면 영상을 이어 붙여 한 편과 자막 파일(.srt), 조립 기록을 만듦. `--pick 장면=RUN_ID` | 4·11 | 있음 |
-| `ass voice`, `ass music` | 내레이션(TTS)과 배경 음악(Lyria) | 10 | 없음 |
+| `ass voice`, `ass music` | 내레이션(TTS)과 배경 음악(Lyria)을 만들어 조립한 한 편에 입힌다 | 10 | 있음 |
 | `ass approve` | 승인 대기 목록을 보고 승인·반려 | 11 | 없음 |
 | `ass publish` | 발행 기록을 만들고 승인 뒤 업로드 | 11 | 없음 |
 

@@ -75,7 +75,7 @@ experiments:
   - id: E09
     title: "영상 속 한국어·일본어 음성 품질"
     question: "in_video 모드에서 한국어·일본어 내레이션이 알아들을 수 있게 나오는가."
-    feeds: ["11.1절", "11.4절", "18.3절"]
+    feeds: ["10장의 다른 길 상자", "부록 C"]
     status: todo
   - id: E11
     title: "연장과 장면 연결, 업로드 API"
@@ -93,7 +93,8 @@ experiments:
   - id: E13
     title: "한국어 내레이션 경로: 영상 속 음성과 Gemini TTS"
     question: "gemini-3.8-flash-tts 의 한국어 품질은 어떤가. 15초 구간에 길이를 맞추기 쉬운 쪽은 어디인가. 단가는 얼마인가."
-    feeds: ["11.2절", "18.2절", "configs/production_spec.yaml 의 narration.mode"]
+    feeds: ["10장", "configs/production_spec.yaml 의 narration_max_chars_per_s, narration.mode", "configs/audio_policy.yaml 의 voice"]
+    how: "ass voice --episode product_intro. 출력의 줄별 음성 길이와 읽은 빠르기를 본다."
     status: todo
   - id: E14
     title: "비교 장면: 두 제품을 한 화면에"

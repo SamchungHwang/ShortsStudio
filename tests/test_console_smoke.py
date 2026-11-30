@@ -83,7 +83,7 @@ class FakeProcess:
 def test_console_opens_on_script_stage_with_compile_ready(console):
     module, _ = console
     app = _app(module)
-    assert app.status.get().startswith("명령 11개 중 7개 있음")
+    assert app.status.get().startswith("명령 11개 중 9개 있음")
     assert app.stage.get() == "2. 대본" and app.command.get() == "compile"
     assert app.episode.get() == "product_intro"
     assert "제품 설명 · 장면 3개 · 45초" in app.summary.get()
@@ -197,6 +197,8 @@ def test_files_tab_is_empty_with_explanation_for_missing_command(console):
     app = _app(module)
     app.stage.set("6. 오디오·업로드")
     app.on_stage()
+    app.command.set("approve")
+    app.on_selection()
     assert app.file_rows == [] and "이 명령이 생기면" in app.files_note.get()
 
 

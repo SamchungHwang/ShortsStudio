@@ -145,6 +145,7 @@ class ConsoleApp:
         work.add_separator()
         work.add_command(label="견본에서 만든 영상 가져오기 (ass reuse)", command=self.run_reuse)
         work.add_command(label="조립에 쓸 영상 고르기… (ass assemble --pick)", command=self.choose_renders)
+        work.add_command(label="소리 다시 섞기 (ass voice --mix-only)", command=self.run_remix)
         work.add_separator()
         work.add_command(label="비용 장부와 오류 기록 만들기 (ass cost)", command=self.run_cost)
         work.add_command(label="실제 청구액 적기… (ass cost --billed)", command=self.record_billed)
@@ -779,6 +780,11 @@ class ConsoleApp:
         """생성한 장면의 정지 화면을 레퍼런스 옆에 놓고 점검표를 만든다. 호출하지 않는다."""
         if self.process is None and self.episode.get():
             self._begin([["consistency", "--episode", self.episode.get()]])
+
+    def run_remix(self) -> None:
+        """있는 내레이션과 음악으로 다시 섞는다. 섞는 크기를 고친 뒤에 쓴다. 호출하지 않는다."""
+        if self.process is None and self.episode.get():
+            self._begin([["voice", "--episode", self.episode.get(), "--mix-only"]])
 
     def run_doctor(self) -> None:
         if self.process is not None:

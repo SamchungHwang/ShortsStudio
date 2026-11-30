@@ -13,8 +13,8 @@
 | 6 | `ass/production/source_brief.py`, `scene_spec.py`, `scene_compiler.py`, `claims_guard.py` (대본 생성 `script_agent.py` 는 아직 없음) | source_brief, scene_spec.schema.json, scene_compiler.py, tests/ | `acs/production/spec.py`, `script_agent.py`, `veo_prompt_agent.py` | 있음(초안) |
 | 7 | `ass/production/gen_mode.py`, `consistency.py` (`ass consistency`), `ass/authoring.py` 의 견본 가져오기 (`ass sample`), `configs/generation_modes.yaml` | 실행 기록의 mode·inputs, mode_experiment.csv, consistency_report.md | — | 코드 있음. 레퍼런스 모드의 실제 호출은 아직 |
 | 8 | `ass/production/quality.py` (`ass score`), `ass render --final`·`--variant`, `configs/quality_policy.yaml`, `draft_variants.yaml`, 편 예산(`ass/cli.py`) | quality.json, quality_report.md | `quality_score` | 코드 있음. 360p 초안과 채점은 실제 호출 확인(2026-11-28). 본 생성은 아직 |
-| 9 | `ass/production/omni_client.py` 확장 (연장, 첫 프레임) | 이어진 세 장면 |  | 없음. 돌려 본 뒤에 쓴다 |
-| 10 | `ass/production/tts_client.py`, Lyria, FFmpeg 믹싱 (`ass voice`, `ass music`) | 내레이션, 배경 음악 |  | 없음 |
+| 9 | `ass/production/connect.py`, `ass render --first-frame-from`·`--extend`, 콘솔의 “장면 잇기” | 뽑은 프레임, 연장한 영상 | `tests/test_chapter9.py` | 요청만 확인. 실제 호출은 아직 |
+| 10 | `ass/production/audio.py`, `configs/audio_policy.yaml`, `ass voice`, `ass music` | 내레이션(줄마다), 배경 음악, 섞기 | `tests/test_chapter10.py` | 요청만 확인. 실제 호출은 아직 |
 | 11 | 조립의 자막 입히기, `ass approve`, `ass publish` | 완성본, 발행 기록 | `edit_agent`, `publish_router` 의 일부 | 없음 |
 | 12 | (코드 없음. 1~11장의 기록으로 쓴다) | 사람이 서는 자리, 한 편의 비용과 사람 시간 |  |  |
 
