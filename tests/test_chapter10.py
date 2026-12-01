@@ -137,7 +137,8 @@ def test_music_은_한_곡을_만들어_편의_길이로_잘라_섞는다(projec
     mixed = json.loads((folder / "mixed_45s.mix.json").read_text(encoding="utf-8"))
     assert mixed["music"]["kind"] == "full" and mixed["narration"] == []
     assert audio.duration_of(folder / "mixed_45s.mp4") == pytest.approx(6, abs=0.2)   # 20초 곡을 6초에서 잘랐다
-    record = next((out / "audio" / "product_intro").glob("music.*.api_run.json"))
+    run_id = json.loads((out / "audio" / "product_intro" / "music.json").read_text(encoding="utf-8"))["run_id"]
+    record = out / "audio" / "product_intro" / f"music.{run_id}.api_run.json"      # 요청만 확인의 기록이 아니라 실제 곡의 기록
     record.rename(record.with_name("x.json"))                                          # 기록이 없는 음악은 섞지 않는다
     assert cli.main(["music", "--episode", "product_intro", "--mix-only"]) == 0
     assert "음악 출처 통제" in capsys.readouterr().out

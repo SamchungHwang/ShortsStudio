@@ -20,7 +20,8 @@ def test_missing_upstream_output_is_reported(models_config):
 def test_map_marks_only_registered_commands_as_available(models_config):
     available = cli.available_commands()
     assert {"compile", "render", "map", "stack"} <= available
-    md = render_markdown(load_workflow(), available, models_config)
+    assert {"voice", "music", "approve", "publish"} <= available       # 11장에서 열하나가 다 생겼다
+    md = render_markdown(load_workflow(), available - {"publish"}, models_config)
     assert "`ass compile` (있음)" in md and "`ass publish` (없음)" in md
 
 
@@ -37,7 +38,7 @@ def test_map_command_writes_doc(tmp_path, monkeypatch, capsys):
     (tmp_path / "docs").mkdir()
     assert cli.main(["map", "--write"]) == 0
     assert (tmp_path / "docs" / "workflow_map.md").read_text(encoding="utf-8").startswith("# ASS 공정 지도")
-    assert "명령 11개 중 9개가 있다" in capsys.readouterr().out
+    assert "명령 11개 중 11개가 있다" in capsys.readouterr().out
 
 
 def test_guard_block_is_reported_not_crashed(monkeypatch, capsys):

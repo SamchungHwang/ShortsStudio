@@ -182,8 +182,17 @@ def plan(episode: str, scenes: list[SceneSpec], clips: list[tuple[Path, str | No
                     notes=notes, problems=problems, recipe_version=str(recipe.get("version", "")))
 
 
-def build_command(assembly: Assembly, recipe: dict[str, Any], ffmpeg: str = "ffmpeg") -> list[str]:
-    """FFmpeg 명령을 만든다. 장면마다 자르고, 크기·프레임 수·소리 형식을 맞춘 뒤 차례로 잇는다."""
+def caption_filter(srt_name: str, recipe: dict[str, Any]) -> str:
+    """자막을 그림에 입히는 필터. 파일 이름만 적는다. FFmpeg 를 그 폴더에서 실행해 Windows 경로의 콜론을 피한다."""
+    c = recipe["captions"]
+    style = (f"FontName={c['font']},FontSize={c['font_size']},Outline={c['outline']},Shadow=0,"
+             f"Alignment=2,MarginV={c['margin_v']}")
+    return f"subtitles={srt_name}:force_style='{style}'"
+
+
+def build_command(assembly: Assembly, recipe: dict[str, Any], ffmpeg: str = "ffmpeg", subtitles: str | None = None) -> list[str]:
+    """FFmpeg 명령을 만든다. 장면마다 자르고, 크기·프레임 수·소리 형식을 맞춘 뒤 차례로 잇는다.
+    subtitles 에 자막 파일의 이름을 주면 이은 그림 위에 자막을 입힌다 (11장)."""
     v, a = recipe["video"], recipe["audio"]
     w, h = int(v["width"]), int(v["height"])
     fps = assembly.clips[0].info.fps if str(v["fps"]) == "source" else float(v["fps"])
@@ -208,8 +217,12 @@ def build_command(assembly: Assembly, recipe: dict[str, Any], ffmpeg: str = "ffm
             chains.append(f"anullsrc=r={rate}:cl={layout},atrim=duration={clip.used_s:g}[a{n}]")
         labels += f"[v{n}][a{n}]"
     chains.append(f"{labels}concat=n={len(assembly.clips)}:v=1:a=1[v][a]")
+    video_label = "[v]"
+    if subtitles:
+        chains.append(f"[v]{caption_filter(subtitles, recipe)}[vc]")
+        video_label = "[vc]"
     command += [
-        "-filter_complex", ";".join(chains), "-map", "[v]", "-map", "[a]",
+        "-filter_complex", ";".join(chains), "-map", video_label, "-map", "[a]",
         "-c:v", str(v["codec"]), "-crf", str(v["crf"]), "-preset", str(v["preset"]),
         "-c:a", str(a["codec"]), "-b:a", str(a["bitrate"]),
         "-movflags", "+faststart", assembly.output_path,
@@ -217,11 +230,18 @@ def build_command(assembly: Assembly, recipe: dict[str, Any], ffmpeg: str = "ffm
     return command
 
 
-def run(assembly: Assembly, recipe: dict[str, Any]) -> Assembly:
+def has_subtitles_filter() -> bool:
+    """이 FFmpeg 가 자막을 입힐 수 있는가 (libass 로 빌드되었는가)."""
+    result = subprocess.run([_tool("ffmpeg"), "-hide_banner", "-filters"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return any(line.split()[1:2] == ["subtitles"] for line in result.stdout.splitlines() if line.strip())
+
+
+def run(assembly: Assembly, recipe: dict[str, Any], subtitles: str | None = None) -> Assembly:
     """FFmpeg 를 실행한다. 실패하면 FFmpeg 가 낸 마지막 줄을 붙여 AssembleError 를 낸다."""
-    assembly.command = build_command(assembly, recipe, _tool("ffmpeg"))
+    assembly.command = build_command(assembly, recipe, _tool("ffmpeg"), subtitles)
     Path(assembly.output_path).parent.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(assembly.command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = subprocess.run(assembly.command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            cwd=str(Path(assembly.output_path).parent) if subtitles else None)
     if result.returncode != 0:
         tail = "\n".join(result.stderr.strip().splitlines()[-3:])
         raise AssembleError(f"FFmpeg 실패 (종료코드 {result.returncode})\n{tail}")

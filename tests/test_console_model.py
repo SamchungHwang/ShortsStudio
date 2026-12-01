@@ -45,7 +45,7 @@ def test_real_render_cost_follows_scene_and_duration():
 
 def test_commands_that_do_not_exist_cannot_be_run_from_console():
     with pytest.raises(ValueError, match="실행할 수 없는 명령"):
-        model.build_runs("publish", "product_intro")
+        model.build_runs("nothing", "product_intro")
     with pytest.raises(ValueError, match="장면 번호"):
         model.build_runs("render", "product_intro", "9")
 
@@ -115,7 +115,7 @@ def test_missing_files_are_reported(tmp_path):
     assert "없는 파일 2개" in model.files_summary(rows)        # 장면 사양과 제품 바이블
     brief = next(r for r in rows if r.mark == "③")
     assert brief.status == "없음 (없어도 된다)"
-    assert model.command_files("publish", "product_intro") == []
+    assert model.command_files("nothing", "product_intro") == []
 
 
 def test_finish_state_는_종료코드를_말로_바꾼다():

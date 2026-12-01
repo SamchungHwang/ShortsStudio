@@ -83,7 +83,7 @@ class FakeProcess:
 def test_console_opens_on_script_stage_with_compile_ready(console):
     module, _ = console
     app = _app(module)
-    assert app.status.get().startswith("명령 11개 중 9개 있음")
+    assert app.status.get().startswith("명령 11개 중 11개 있음")
     assert app.stage.get() == "2. 대본" and app.command.get() == "compile"
     assert app.episode.get() == "product_intro"
     assert "제품 설명 · 장면 3개 · 45초" in app.summary.get()
@@ -96,6 +96,7 @@ def test_missing_command_is_explained_and_not_runnable(console):
     app.stage.set("5. 조립")
     app.on_stage()
     assert app.command.get() == "assemble" and "계획만 확인합니다" in app.hint.get()   # 4장에서 생겼다
+    app.available = app.available - {"publish"}                 # 명령이 아직 없는 저장소를 흉내 낸다
     app.command.set("publish")
     app.on_selection()
     assert "아직 없는 명령입니다" in app.hint.get()
@@ -197,7 +198,7 @@ def test_files_tab_is_empty_with_explanation_for_missing_command(console):
     app = _app(module)
     app.stage.set("6. 오디오·업로드")
     app.on_stage()
-    app.command.set("approve")
+    app.command.set("score")                                    # 파일 목록을 아직 만들지 않는 명령
     app.on_selection()
     assert app.file_rows == [] and "이 명령이 생기면" in app.files_note.get()
 

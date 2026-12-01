@@ -551,6 +551,16 @@ class ConsoleApp:
                     "승인하는 사람의 이름을 적으세요.", parent=self.root) or ""
                 if not approved_by.strip():
                     return
+            if command == "approve" and not self.dry_run.get():     # 체크가 있으면 점검만 보여 준다
+                approved_by = simpledialog.askstring(
+                    "공개 승인",
+                    "올릴 한 편을 처음부터 끝까지 보았습니까?\n승인은 지금 이 파일에만 유효합니다. 파일이 바뀌면 다시 승인합니다.\n\n"
+                    "승인하는 사람의 이름을 적으세요.", parent=self.root) or ""
+                if not approved_by.strip():
+                    return
+            if command == "publish" and not self.dry_run.get() and not messagebox.askyesno(
+                    "YouTube 업로드", "승인된 한 편을 YouTube 에 비공개로 올립니다. 계속할까요?", parent=self.root):
+                return
             link = model.link_of(self.link.get()) if command == "render" else "none"
             extend_prompt = ""
             if link == "extend":

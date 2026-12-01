@@ -35,7 +35,7 @@ from ass import __version__
 from ass.guards.cost_guard import BudgetExceeded, BudgetGuard, UnknownPrice, estimate_image_cost, estimate_music_cost, estimate_speech_cost, estimate_text_cost, estimate_token_cost, estimate_video_cost, video_price_is_secondary
 from ass.policy import load_policy
 from ass import ledger
-from ass.production import (assembler, audio, bible_lint, connect, consistency, drafting, gen_mode, quality, image_client, omni_client, reference_sheet, retry, reuse,
+from ass.production import (assembler, audio, release, bible_lint, connect, consistency, drafting, gen_mode, quality, image_client, omni_client, reference_sheet, retry, reuse,
                             text_client)
 from ass.production.claims_guard import ClaimsGuard
 from ass.production.grammar import check_grammar, storyboard_markdown
@@ -43,7 +43,7 @@ from ass.production.product_bible import load_product_bible
 from ass.production.run_record import RunRecord
 from ass.production.scene_compiler import CompileError, compile_scene
 from ass.production.scene_spec import check_episode, load_scene
-from ass.settings import EXAMPLE_DIR, OUTPUT_DIR, ROOT
+from ass.settings import EXAMPLE_DIR, OUTPUT_DIR, ROOT, load_yaml
 from ass.workflow import check_workflow, load_workflow, render_markdown, render_stack, render_text
 
 
@@ -931,6 +931,153 @@ def cmd_music(args: argparse.Namespace) -> int:
     return _mix(args.episode, scenes, policy)
 
 
+def _release_state(episode: str):
+    """승인과 발행이 함께 보는 것: 올릴 파일, 점검, 경로."""
+    spec, recipe = load_policy("production_spec"), load_policy("assemble_recipe")
+    policy, audio_policy = load_policy("publish_policy"), load_policy("audio_policy")
+    scenes = _load_episode(episode)
+    out_dir, release_dir = OUTPUT_DIR / "episodes" / episode, OUTPUT_DIR / "release" / episode
+    draft_name = recipe.data["output_name"]
+    video, mixed = release.target(out_dir, draft_name, audio_policy.data["mix"]["output_name"])
+    assembly = _read_json(out_dir / f"{draft_name}.assembly.json")
+    duration = None
+    if video.is_file():
+        try:
+            duration = assembler.probe(video).duration_s
+        except assembler.AssembleError:
+            pass
+    bible = load_product_bible(EXAMPLE_DIR / "product_bible.yaml")
+    runs = {c["scene_id"]: c.get("run_id") for c in assembly.get("clips", [])}
+    third_party = {}
+    for scene in scenes:
+        if any(not bible.get(pid).is_own for pid in scene.products):
+            record = _read_json(OUTPUT_DIR / "renders" / episode / f"{scene.scene_id}.{runs.get(scene.scene_id)}.api_run.json")
+            third_party[scene.scene_id] = record.get("approved_by")
+    checks = release.run_checks(
+        video=video, mixed=mixed, duration_s=duration, assembly=assembly, draft=out_dir / f"{draft_name}.mp4", spec=spec.data,
+        verdicts=quality.latest(OUTPUT_DIR / "quality" / episode),
+        verdict_names=load_policy("quality_policy").data["verdict"]["names_ko"], third_party=third_party, policy=policy.data)
+    return scenes, video, checks, release_dir, policy, assembly
+
+
+def _print_checks(checks) -> None:
+    for c in checks:
+        mark = "ok  " if c.ok else ("막힘" if c.blocking else "확인")
+        print(f"  [{mark}] {c.name}: {c.note}")
+
+
+def cmd_approve(args: argparse.Namespace) -> int:
+    """올릴 한 편을 점검해 보여 주고, 사람의 승인이나 돌려보냄을 기록한다 (11장). API를 호출하지 않는다."""
+    scenes, video, checks, release_dir, policy, _ = _release_state(args.episode)
+    path = release_dir / "approval.json"
+    print(f"승인 대상: {video}")
+    _print_checks(checks)
+    stopped = release.blocked(checks)
+    current = release.load_approval(path)
+    if current and not (args.by or args.reject):
+        print(f"\n지금의 승인 기록: {release.approval_state(current, video)[1]}")
+    if not (args.by or args.reject):
+        print("\n기록하지 않았다. 한 편을 처음부터 끝까지 보고, 승인하려면 승인하는 사람의 이름을 적는다 (--by 이름). "
+              "돌려보내려면 --reject --note 사유.")
+        return 1 if stopped else 0
+    if args.reject:
+        doc = {"decision": "rejected", "by": (args.by or "").strip() or None, "note": args.note or "", "at": release.now(),
+               "file": str(video)}
+        verb = "돌려보냈다"
+    else:
+        if stopped:
+            print("\n[막힘] 승인할 수 없다: " + ", ".join(c.name for c in stopped))
+            return 2
+        doc = {"decision": "approved", "approved_by": args.by.strip(), "note": args.note or "", "at": release.now(),
+               "file": str(video), "sha256": release.sha256_file(video),
+               "unresolved": [c.name for c in checks if not c.ok],
+               "checks": [c.model_dump() for c in checks], "policy_hash": policy.policy_hash}
+        verb = f"{args.by.strip()} 의 승인을 기록했다"
+    release_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"\n{verb}. 기록: {path}")
+    if not args.reject:
+        if doc["unresolved"]:
+            print("  확인으로 남은 것을 알고 승인한 것으로 적었다: " + ", ".join(doc["unresolved"]))
+        print("  이 승인은 지금 이 파일에만 유효하다. 파일이 바뀌면 다시 승인한다.")
+    return 0
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    """승인된 한 편을 YouTube 에 비공개로 올리고 발행 기록을 남긴다 (11장)."""
+    scenes, video, checks, release_dir, policy, assembly = _release_state(args.episode)
+    approval = release.load_approval(release_dir / "approval.json")
+    ok, why = release.approval_state(approval, video)
+    brief_path = EXAMPLE_DIR / "source_briefs" / f"{scenes[0].episode_id}.yaml"
+    brief = load_yaml(brief_path) if brief_path.is_file() else {}
+    try:
+        meta = release.metadata(title=args.title or brief.get("title_ko", ""), promise=brief.get("promise_ko", ""), policy=policy.data)
+        body = release.youtube_body(meta, policy.data)
+    except release.ReleaseError as exc:
+        print(f"[막힘] {exc}")
+        return 2
+    for field in ("title", "description"):
+        violations = ClaimsGuard().find(meta[field], field)
+        if violations:
+            print(f"[막힘] {field}: 제품 표현 가드 위반 " + ", ".join(f"'{v.term}' [{v.category}]" for v in violations))
+            return 4
+    print(f"올릴 파일: {video}")
+    print(f"승인: {why}")
+    print(f"제목: {meta['title']}")
+    print("설명: " + " / ".join(t for t in meta["description"].splitlines() if t))
+    status = body["status"]
+    print(f"공개 범위 {status['privacyStatus']} · 아동용 아님 · AI 공시(containsSyntheticMedia) {str(status['containsSyntheticMedia']).lower()} · "
+          f"태그 {', '.join(meta['tags'])}")
+    manifest_path = release_dir / "release_manifest.json"
+    spent = ledger.summarize(ledger.collect(OUTPUT_DIR, args.episode))
+    manifest = {
+        "episode": args.episode, "created_at": release.now(), "file": str(video),
+        "sha256": release.sha256_file(video) if video.is_file() else None, "approval": approval, "youtube_request": body,
+        "scenes": [{"scene_id": c["scene_id"], "run_id": c.get("run_id")} for c in assembly.get("clips", [])],
+        "checks": [c.model_dump() for c in checks], "estimated_cost_usd": round(spent.ok_usd + spent.failed_usd, 4),
+        "policy_hashes": {p.name: p.policy_hash for p in (policy, load_policy("production_spec"), load_policy("audio_policy"))},
+        "youtube": None,
+    }
+    if args.dry_run:
+        print("\n보낼 요청 (videos.insert, part=snippet,status):")
+        print(json.dumps(body, ensure_ascii=False, indent=2))
+        print("\n[dry-run] 올리지 않았다." + ("" if ok else f" 실제로 올리려면 먼저 승인한다: {why}"))
+        return 0
+    if policy.data["approval"]["required"] and not ok:
+        print(f"\n[막힘] {why}. ass approve --episode {args.episode} --by 이름")
+        return 2
+    previous = _read_json(manifest_path)
+    if (previous.get("youtube") or {}).get("id") and previous.get("sha256") == manifest["sha256"] and not args.again:
+        print(f"\n[막힘] 이 파일은 이미 올렸다: {previous['youtube']['url']}. 한 번 더 올리려면 --again")
+        return 2
+    release_dir.mkdir(parents=True, exist_ok=True)
+    secrets = Path(os.environ.get("YOUTUBE_CLIENT_SECRET", "") or ROOT / "client_secret.json")
+    try:
+        response = release.upload(video, body, secrets=secrets, token=ROOT / ".youtube_token.json",
+                                  notify=bool(policy.data["youtube"]["notify_subscribers"]))
+    except release.ReleaseError as exc:
+        print(f"\n[막힘] {exc}")
+        return 2
+    except Exception as exc:
+        manifest["error"] = f"{type(exc).__name__}: {exc}"
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"\n실패: {manifest['error']}\n기록: {manifest_path}")
+        return 1
+    video_id = response.get("id")
+    snippet = response.get("snippet") or {}
+    manifest["youtube"] = {"id": video_id, "url": f"https://youtu.be/{video_id}", "uploaded_at": release.now(),
+                           "studio_url": f"https://studio.youtube.com/video/{video_id}/edit",
+                           "channel_id": snippet.get("channelId"), "channel_title": snippet.get("channelTitle"),
+                           "status": response.get("status")}
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"\n올렸다: {manifest['youtube']['url']} ({status['privacyStatus']})")
+    print(f"채널: {snippet.get('channelTitle') or '응답에 없음'} ({snippet.get('channelId') or '?'}). 동의할 때 고른 계정의 채널이다.")
+    print(f"비공개 영상은 이 채널의 주인으로 로그인해야 보인다: {manifest['youtube']['studio_url']}")
+    print("공개로 바꾸는 것은 YouTube Studio 에서 사람이 한다. 이 프로그램은 공개로 올리지 않는다.")
+    print(f"발행 기록: {manifest_path}")
+    return 0
+
+
 def cmd_assemble(args: argparse.Namespace) -> int:
     """장면 영상을 차례로 이어 붙여 초안 한 편을 만든다. API를 호출하지 않는다."""
     spec = load_policy("production_spec")
@@ -964,20 +1111,31 @@ def cmd_assemble(args: argparse.Namespace) -> int:
         print(f"[형식·길이 정책] {problem}")
     print(f"전체 길이 {assembly.total_s:.2f}초")
 
+    srt = assembler.srt_text(scenes, assembly)
+    burn = name + ".srt" if recipe.data.get("captions", {}).get("burn") and srt.strip() else None
+    if burn and not assembler.has_subtitles_filter():
+        print("[막힘] 이 FFmpeg 에는 자막을 입히는 필터(subtitles)가 없다. libass 가 들어간 빌드로 바꾸거나 "
+              "configs/assemble_recipe.yaml 의 captions.burn 을 false 로 둔다.")
+        return 2
+    if burn:
+        c = recipe.data["captions"]
+        print(f"자막을 그림에 입힌다: {srt.count(' --> ')}개, 글꼴 {c['font']} {c['font_size']}, 아래에서 {c['margin_v']}")
     if args.dry_run:
-        assembly.command = assembler.build_command(assembly, recipe.data)
+        assembly.command = assembler.build_command(assembly, recipe.data, subtitles=burn)
         print("\n[dry-run] FFmpeg 를 실행하지 않았다. 실행할 명령:")
         print(" ".join(f'"{part}"' if any(ch in part for ch in " ;[]") else part for part in assembly.command))
         return 1 if assembly.problems else 0
     try:
-        assembler.run(assembly, recipe.data)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"{name}.srt").write_text(srt, encoding="utf-8")          # 입히려면 FFmpeg 보다 먼저 있어야 한다
+        assembler.run(assembly, recipe.data, subtitles=burn)
         result = assembler.probe(out_dir / f"{name}.mp4")
     except assembler.AssembleError as exc:
         print(f"[조립] {exc}")
         return 2
 
-    (out_dir / f"{name}.srt").write_text(assembler.srt_text(scenes, assembly), encoding="utf-8")
     manifest = assembly.model_dump()
+    manifest["captions_burned"] = bool(burn)
     manifest["result"] = result.model_dump()
     manifest["policy_hashes"] = {p.name: p.policy_hash for p in (spec, recipe)}
     manifest["created_at"] = datetime.now().isoformat(timespec="seconds")
@@ -985,7 +1143,7 @@ def cmd_assemble(args: argparse.Namespace) -> int:
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"\n저장: {out_dir / (name + '.mp4')} ({result.duration_s:.2f}초, {result.width}x{result.height}, "
           f"{result.size_bytes / 1e6:.1f}MB)")
-    print(f"자막: {out_dir / (name + '.srt')} (영상에 입히지 않았다. 재생기에서 자막 파일로 불러온다)")
+    print(f"자막: {out_dir / (name + '.srt')} " + ("(그림에 입혔다)" if burn else "(영상에 입히지 않았다. 재생기에서 자막 파일로 불러온다)"))
     print(f"기록: {out_dir / (name + '.assembly.json')}")
     review_path = out_dir / f"{name}.review.md"
     if review_path.is_file():           # 사람이 적은 것을 덮어쓰지 않는다
@@ -1540,6 +1698,20 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--name", default=None, help="결과 파일 이름(확장자 없이). 기본은 레시피의 output_name")
     a.add_argument("--dry-run", action="store_true", help="FFmpeg 를 실행하지 않고 계획과 명령만 출력")
     a.set_defaults(func=cmd_assemble)
+
+    ap = sub.add_parser("approve", help="올릴 한 편을 점검하고 사람의 승인을 기록한다 (11장)")
+    ap.add_argument("--episode", default="product_intro")
+    ap.add_argument("--by", default=None, help="승인하는 사람의 이름. 없으면 점검만 보여 준다")
+    ap.add_argument("--reject", action="store_true", help="돌려보낸다")
+    ap.add_argument("--note", default=None, help="남길 말")
+    ap.set_defaults(func=cmd_approve)
+
+    pb = sub.add_parser("publish", help="승인된 한 편을 YouTube 에 비공개로 올린다 (11장)")
+    pb.add_argument("--episode", default="product_intro")
+    pb.add_argument("--title", default=None, help="제목. 기본은 소재 요약의 title_ko")
+    pb.add_argument("--again", action="store_true", help="이미 올린 파일을 한 번 더 올린다")
+    pb.add_argument("--dry-run", action="store_true", help="올리지 않고 보낼 요청만 출력")
+    pb.set_defaults(func=cmd_publish)
 
     v = sub.add_parser("voice", help="내레이션을 줄마다 만들어 조립한 한 편에 입힌다 (10장)")
     v.add_argument("--episode", default="product_intro")

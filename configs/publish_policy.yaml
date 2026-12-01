@@ -1,0 +1,18 @@
+# publish_policy.yaml — 승인과 업로드 (11장). `ass approve`, `ass publish` 가 읽는다.
+version: "2026-11-30"
+approval:
+  required: true                         # 승인 기록이 없거나, 승인한 뒤에 파일이 바뀌었으면 올리지 않는다
+youtube:
+  privacy_status: private                # private | unlisted. public 은 받지 않는다. 공개로 바꾸는 것은 YouTube Studio 에서 사람이 한다
+                                         #   API 는 이 값을 빼면 public 으로 올린다(문서). 그래서 늘 적어 보낸다
+  category_id: "26"                      # 노하우/스타일. status: assumed — 채널에 맞는 번호로 바꾼다
+  default_language: ko
+  made_for_kids: false                   # status.selfDeclaredMadeForKids
+  contains_synthetic_media: true         # status.containsSyntheticMedia. 실제처럼 보이는 생성 영상이므로 공시한다 (12장)
+  notify_subscribers: false              # 비공개로 올리므로 알리지 않는다
+  tags: ["Shorts"]
+  description_footer_ko: "이 영상의 화면과 소리는 생성 AI로 만들었습니다."
+limits:                                  # YouTube Data API 의 videos 자원 문서 (2026-11-30 확인)
+  title_max_chars: 100
+  description_max_bytes: 5000
+  tags_max_chars: 500

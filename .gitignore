@@ -34,3 +34,7 @@ Thumbs.db
 projects/*/outputs/**/*.mp4
 projects/*/outputs/**/*.wav
 projects/*/outputs/**/*.png
+
+# YouTube 업로드의 OAuth 파일 — 커밋 금지
+client_secret*.json
+.youtube_token.json

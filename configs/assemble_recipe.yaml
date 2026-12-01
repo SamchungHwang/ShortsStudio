@@ -1,6 +1,6 @@
 # assemble_recipe.yaml — 조립 레시피 (4.1절). `ass assemble` 이 읽는다.
-# 4장은 세 장면을 그대로 이어 붙인다. 전환, 자막 입히기, 내레이션·음악 믹싱은 10~12장에서 더한다.
-version: "2026-11-20"
+# 4장은 세 장면을 그대로 이어 붙인다. 자막 입히기는 11장에서 켠다(captions.burn). 내레이션과 음악은 10장의 audio_policy.yaml 이 섞는다.
+version: "2026-11-30"
 video:
   width: 720                  # 9:16, 720p 초안
   height: 1280
@@ -19,4 +19,10 @@ trim:                         # 장면마다 앞뒤에서 잘라 내는 길이(�
   tail_s: 0.0
 transition: cut               # 4장은 컷으로만 잇는다
 length_tolerance_s: 0.5       # 요청한 길이와 실제 길이의 차이가 이보다 크면 알려 준다
+captions:                     # 자막을 그림에 입힌다 (11장). 자막 문구는 장면 사양의 caption_ko 다
+  burn: false                 # true 로 바꾸면 조립할 때 입힌다. 4장부터 10장까지는 false 로 진행했다
+  font: "Malgun Gothic"       # 이 PC에 깔린 글꼴의 이름. Windows 의 맑은 고딕. macOS 는 "Apple SD Gothic Neo"
+  font_size: 16               # 화면 높이를 288로 본 크기. 16 이면 높이의 5.6% 쯤
+  outline: 2                  # 글자 테두리의 두께. 밝은 화면에서도 읽히게 한다
+  margin_v: 70                # 아래에서 띄우는 높이(화면 높이 288 기준). Shorts 의 아래쪽 버튼과 설명에 가리지 않게 올린다. status: assumed
 output_name: draft_45s

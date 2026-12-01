@@ -20,7 +20,7 @@ from ass import settings
 from ass.settings import CONFIG_DIR, EXAMPLE_DIR, OUTPUT_DIR, ROOT
 from ass.workflow import Workflow
 
-RUNNABLE = ("compile", "sheet", "render", "score", "assemble", "voice", "music")      # 콘솔의 [실행] 으로 돌릴 수 있는 명령
+RUNNABLE = ("compile", "sheet", "render", "score", "assemble", "voice", "music", "approve", "publish")      # 콘솔의 [실행] 으로 돌릴 수 있는 명령
 ALL_SCENES = "전체"
 SPEC_DURATION = "장면 사양대로"
 
@@ -139,6 +139,10 @@ def build_runs(command: str, episode: str, scene: str = ALL_SCENES,
         return [argv + (["--dry-run"] if dry_run else [])]
     if command == "music":
         return [["music", "--episode", episode] + (["--dry-run"] if dry_run else [])]
+    if command == "approve":                  # 이름이 없으면 점검만 보여 준다 (11장)
+        return [["approve", "--episode", episode] + (["--by", approved_by] if approved_by else [])]
+    if command == "publish":
+        return [["publish", "--episode", episode] + (["--dry-run"] if dry_run else [])]
     if command == "assemble":
         argv = ["assemble", "--episode", episode]
         for n, run_id in sorted((picks or {}).items()):       # 장면 번호=실행. 고르지 않은 장면은 가장 최근 것
@@ -307,6 +311,8 @@ def command_files(command: str, episode: str, scene: str = ALL_SCENES, *, root: 
         return _sheet_files(episode, root, example_dir, config_dir, output_dir)
     if command in ("voice", "music") and episode:
         return _audio_files(command, episode, root, example_dir, config_dir, output_dir)
+    if command in ("approve", "publish") and episode:
+        return _release_files(command, episode, root, config_dir, output_dir)
     if command not in ("compile", "render") or not episode:
         return []
     folder = example_dir / "episodes" / episode
@@ -356,6 +362,25 @@ def command_files(command: str, episode: str, scene: str = ALL_SCENES, *, root: 
                                 what="생성된 영상 (요청만 확인할 때는 만들지 않는다)", status="실행하면 생김", exists=False))
             rows.append(FileRow(mark="→", kind="씀", path=_rel(out, root) + f"/{sid}.<실행 시각>.api_run.json",
                                 what="실행 기록: 요청, 추정 비용, 정책 버전", status="실행하면 생김", exists=False))
+    return rows
+
+
+def _release_files(command: str, episode: str, root: Path, config_dir: Path, output_dir: Path) -> list[FileRow]:
+    """ass approve, ass publish 가 읽고 쓰는 파일 (11장)."""
+    draft = str(load_policy("assemble_recipe").data.get("output_name", "draft_45s"))
+    mixed = str(load_policy("audio_policy").data["mix"]["output_name"])
+    episode_dir, release_dir = output_dir / "episodes" / episode, output_dir / "release" / episode
+    video = episode_dir / f"{mixed}.mp4"
+    if not video.is_file():
+        video = episode_dir / f"{draft}.mp4"
+    rows = [_read_row("①", video, "올릴 한 편. 소리를 입힌 것이 있으면 그것, 없으면 조립한 것", root),
+            _read_row("②", episode_dir / f"{draft}.assembly.json", "장면마다 쓴 실행. 채점 기록과 견준다", root, optional=True),
+            _read_row("③", config_dir / "publish_policy.yaml", "공개 범위, AI 공시, 제목과 설명의 한도", root)]
+    if command == "approve":
+        rows.append(_write_row(release_dir / "approval.json", "승인한 사람, 시각, 파일의 sha256 (이름을 적었을 때만 쓴다)", root))
+    else:
+        rows.insert(1, _read_row("②", release_dir / "approval.json", "승인 기록. 없거나 파일이 바뀌었으면 올리지 않는다", root, optional=True))
+        rows.append(_write_row(release_dir / "release_manifest.json", "발행 기록: 요청, 승인, 장면의 실행, 추정 비용, 올린 주소", root))
     return rows
 
 

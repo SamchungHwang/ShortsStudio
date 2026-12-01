@@ -1,0 +1,195 @@
+{
+  "episode": "product_intro",
+  "created_at": "2026-12-01T09:47:46",
+  "file": "C:\\AI\\ShortsStudio\\projects\\my_first\\outputs\\episodes\\product_intro\\mixed_45s.mp4",
+  "sha256": "4150473f84045fcaf2ce8765a3d1002e53384c2a0f364d7ab72f22979358b4ca",
+  "approval": {
+    "decision": "approved",
+    "approved_by": "황삼청",
+    "note": "",
+    "at": "2026-11-30T13:18:10",
+    "file": "C:\\AI\\ShortsStudio\\projects\\my_first\\outputs\\episodes\\product_intro\\mixed_45s.mp4",
+    "sha256": "4150473f84045fcaf2ce8765a3d1002e53384c2a0f364d7ab72f22979358b4ca",
+    "unresolved": [
+      "장면 serum_s01",
+      "장면 serum_s02",
+      "장면 serum_s03",
+      "자막"
+    ],
+    "checks": [
+      {
+        "name": "올릴 파일",
+        "ok": true,
+        "blocking": true,
+        "note": "mixed_45s.mp4"
+      },
+      {
+        "name": "길이 상한",
+        "ok": true,
+        "blocking": true,
+        "note": "45.12초 (상한 60초)"
+      },
+      {
+        "name": "목표 길이",
+        "ok": true,
+        "blocking": false,
+        "note": "45.12초 (목표 42~48초)"
+      },
+      {
+        "name": "소리",
+        "ok": true,
+        "blocking": false,
+        "note": "내레이션과 음악을 입힌 한 편"
+      },
+      {
+        "name": "장면 serum_s01",
+        "ok": false,
+        "blocking": false,
+        "note": "실행 20261121-102015 · 높이 1280 · 채점: 채점 기록 없음"
+      },
+      {
+        "name": "장면 serum_s02",
+        "ok": false,
+        "blocking": false,
+        "note": "실행 20261121-103642 · 높이 1280 · 채점: 채점 기록 없음"
+      },
+      {
+        "name": "장면 serum_s03",
+        "ok": false,
+        "blocking": false,
+        "note": "실행 20261121-103830 · 높이 1280 · 채점: 채점 기록 없음"
+      },
+      {
+        "name": "자막",
+        "ok": false,
+        "blocking": false,
+        "note": "입히지 않았다 (assemble_recipe.yaml 의 captions.burn)"
+      },
+      {
+        "name": "AI 공시",
+        "ok": true,
+        "blocking": false,
+        "note": "containsSyntheticMedia = true 로 올린다"
+      },
+      {
+        "name": "공개 범위",
+        "ok": true,
+        "blocking": true,
+        "note": "private"
+      }
+    ],
+    "policy_hash": "ce50d16288f3"
+  },
+  "youtube_request": {
+    "snippet": {
+      "title": "화분에 물을 주는 올바른 방법",
+      "description": "화분의 흙 상태를 확인하고 물을 주는 방법을 알려 준다.\n\n이 영상의 화면과 소리는 생성 AI로 만들었습니다.",
+      "tags": [
+        "Shorts"
+      ],
+      "categoryId": "26",
+      "defaultLanguage": "ko"
+    },
+    "status": {
+      "privacyStatus": "private",
+      "selfDeclaredMadeForKids": false,
+      "containsSyntheticMedia": true
+    }
+  },
+  "scenes": [
+    {
+      "scene_id": "serum_s01",
+      "run_id": "20261121-102015"
+    },
+    {
+      "scene_id": "serum_s02",
+      "run_id": "20261121-103642"
+    },
+    {
+      "scene_id": "serum_s03",
+      "run_id": "20261121-103830"
+    }
+  ],
+  "checks": [
+    {
+      "name": "올릴 파일",
+      "ok": true,
+      "blocking": true,
+      "note": "mixed_45s.mp4"
+    },
+    {
+      "name": "길이 상한",
+      "ok": true,
+      "blocking": true,
+      "note": "45.12초 (상한 60초)"
+    },
+    {
+      "name": "목표 길이",
+      "ok": true,
+      "blocking": false,
+      "note": "45.12초 (목표 42~48초)"
+    },
+    {
+      "name": "소리",
+      "ok": true,
+      "blocking": false,
+      "note": "내레이션과 음악을 입힌 한 편"
+    },
+    {
+      "name": "장면 serum_s01",
+      "ok": false,
+      "blocking": false,
+      "note": "실행 20261121-102015 · 높이 1280 · 채점: 채점 기록 없음"
+    },
+    {
+      "name": "장면 serum_s02",
+      "ok": false,
+      "blocking": false,
+      "note": "실행 20261121-103642 · 높이 1280 · 채점: 채점 기록 없음"
+    },
+    {
+      "name": "장면 serum_s03",
+      "ok": false,
+      "blocking": false,
+      "note": "실행 20261121-103830 · 높이 1280 · 채점: 채점 기록 없음"
+    },
+    {
+      "name": "자막",
+      "ok": false,
+      "blocking": false,
+      "note": "입히지 않았다 (assemble_recipe.yaml 의 captions.burn)"
+    },
+    {
+      "name": "AI 공시",
+      "ok": true,
+      "blocking": false,
+      "note": "containsSyntheticMedia = true 로 올린다"
+    },
+    {
+      "name": "공개 범위",
+      "ok": true,
+      "blocking": true,
+      "note": "private"
+    }
+  ],
+  "estimated_cost_usd": 2.3607,
+  "policy_hashes": {
+    "publish_policy": "ce50d16288f3",
+    "production_spec": "00d566861a08",
+    "audio_policy": "e8dab71a84b7"
+  },
+  "youtube": {
+    "id": "nCg-GCjGXPI",
+    "url": "https://youtu.be/nCg-GCjGXPI",
+    "uploaded_at": "2026-12-01T09:48:10",
+    "status": {
+      "uploadStatus": "uploaded",
+      "privacyStatus": "private",
+      "license": "youtube",
+      "embeddable": true,
+      "publicStatsViewable": true,
+      "selfDeclaredMadeForKids": false,
+      "containsSyntheticMedia": true
+    }
+  }
+}
