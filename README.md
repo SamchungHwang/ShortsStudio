@@ -5,6 +5,7 @@
 > ASS는 소재 요약 하나를 받아, 예산과 표현 규칙의 울타리 안에서 45초 Shorts 한 편과 그 근거 기록을 내놓는다.
 > 무엇을 만들지와 공개할지는 사람이 정한다.
 
+- 저장소: https://github.com/SamchungHwang/ShortsStudio
 - 만드는 것: 제품 설명, 제품 비교, 정보 전달 세 형식의 Shorts (15초 × 3 장면)
 - 러닝 예제: 가상의 스킨케어 브랜드 모아랩의 제품 편 둘과, 제품이 없는 편 하나(화분에 물 주는 법). `examples/moalab_skincare/`
 - 기술 기준일: 2026-11-17. 모델 사양과 가격은 `configs/models.yaml` 에 확인 상태와 함께 적는다
@@ -28,6 +29,7 @@
 ASS는 전용 Anaconda 환경 `ass` 안에서 돌린다.
 
 ```bat
+git clone https://github.com/SamchungHwang/ShortsStudio C:\AI\ShortsStudio
 conda create -n ass python=3.13 -y
 conda activate ass
 cd C:\AI\ShortsStudio

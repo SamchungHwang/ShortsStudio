@@ -13,9 +13,9 @@
 | 6 | `ass/production/source_brief.py`, `scene_spec.py`, `scene_compiler.py`, `claims_guard.py` (대본 생성 `script_agent.py` 는 아직 없음) | source_brief, scene_spec.schema.json, scene_compiler.py, tests/ | `acs/production/spec.py`, `script_agent.py`, `veo_prompt_agent.py` | 있음(초안) |
 | 7 | `ass/production/gen_mode.py`, `consistency.py` (`ass consistency`), `ass/authoring.py` 의 견본 가져오기 (`ass sample`), `configs/generation_modes.yaml` | 실행 기록의 mode·inputs, mode_experiment.csv, consistency_report.md | — | 코드 있음. 레퍼런스 모드의 실제 호출은 아직 |
 | 8 | `ass/production/quality.py` (`ass score`), `ass render --final`·`--variant`, `configs/quality_policy.yaml`, `draft_variants.yaml`, 편 예산(`ass/cli.py`) | quality.json, quality_report.md | `quality_score` | 코드 있음. 360p 초안과 채점은 실제 호출 확인(2026-11-28). 본 생성은 아직 |
-| 9 | `ass/production/connect.py`, `ass render --first-frame-from`·`--extend`, 콘솔의 “장면 잇기” | 뽑은 프레임, 연장한 영상 | `tests/test_chapter9.py` | 요청만 확인. 실제 호출은 아직 |
-| 10 | `ass/production/audio.py`, `configs/audio_policy.yaml`, `ass voice`, `ass music` | 내레이션(줄마다), 배경 음악, 섞기 | `tests/test_chapter10.py` | 요청만 확인. 실제 호출은 아직 |
-| 11 | `assemble_recipe.yaml` 의 `captions`, `ass/production/release.py`, `configs/publish_policy.yaml`, `ass approve`, `ass publish` | 자막을 입힌 한 편, approval.json, release_manifest.json | `tests/test_chapter11.py` | 요청만 확인. 실제 업로드는 아직 |
+| 9 | `ass/production/connect.py`, `ass render --first-frame-from`·`--extend`, 콘솔의 “장면 잇기” | 뽑은 프레임, 연장한 영상 | 없음 (신규) | 연장은 실제 호출 확인(2026-11-29). 마지막 프레임에서 시작하기는 아직 |
+| 10 | `ass/production/audio.py`, `configs/audio_policy.yaml`, `ass voice`, `ass music` | 내레이션(줄마다), 배경 음악, 섞기 | 없음 (신규) | 실제 호출 확인(2026-11-30) |
+| 11 | `assemble_recipe.yaml` 의 `captions`, `ass/production/release.py`, `configs/publish_policy.yaml`, `ass approve`, `ass publish` | 자막을 입힌 한 편, approval.json, release_manifest.json | `publish_router` 의 일부 | 승인과 업로드는 실제 확인(2026-12-01). 자막 입히기는 아직 |
 | 12 | (코드 없음. 1~11장의 기록으로 쓴다) | 사람이 서는 자리, 한 편의 비용과 사람 시간 |  |  |
 
 2026-11-28: 책의 범위를 2부 12장으로 줄였다. 대화형 편집(옛 9장)과 3~5부(센서, 정책, 주간 계획, 판단 로그, 발행 라우터, 다국어, 성과 분석, 위험 등급, 대시보드)의 모듈은 만들지 않는다. 기존 원고의 해당 코드는 `autonomous-content-studio` 에 그대로 있다.

@@ -1,6 +1,6 @@
 """11장: 승인과 업로드.
 
-승인은 올릴 파일의 sha256 에 묶인다. 승인한 뒤에 파일이 바뀌면 그 승인으로는 올릴 수 없다.
+승인은 올릴 파일의 sha256 과 제목, 설명에 묶인다. 승인한 뒤에 셋 가운데 하나라도 바뀌면 그 승인으로는 올릴 수 없다.
 
     # YouTube Data API v3, videos.insert (part="snippet,status")
     youtube.videos().insert(part="snippet,status", body=body, notifySubscribers=False,
@@ -92,8 +92,8 @@ def load_approval(path: Path) -> dict[str, Any] | None:
         return None
 
 
-def approval_state(approval: dict[str, Any] | None, video: Path) -> tuple[bool, str]:
-    """이 승인으로 이 파일을 올려도 되는가."""
+def approval_state(approval: dict[str, Any] | None, video: Path, meta: dict[str, Any] | None = None) -> tuple[bool, str]:
+    """이 승인으로 이 파일을, 이 제목과 설명으로 올려도 되는가."""
     if not approval:
         return False, "승인 기록이 없다"
     if approval.get("decision") != "approved":
@@ -102,6 +102,8 @@ def approval_state(approval: dict[str, Any] | None, video: Path) -> tuple[bool, 
         return False, f"{video.name} 이 없다"
     if approval.get("sha256") != sha256_file(video):
         return False, "승인한 뒤에 파일이 바뀌었다. 다시 보고 승인한다"
+    if meta is not None and "title" in approval and (approval["title"], approval.get("description")) != (meta["title"], meta["description"]):
+        return False, f"승인한 뒤에 제목이나 설명이 바뀌었다 (승인한 제목: {approval['title']}). 다시 보고 승인한다"
     return True, f"{approval['approved_by']} 이(가) {approval['at']} 에 승인"
 
 

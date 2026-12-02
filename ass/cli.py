@@ -960,6 +960,22 @@ def _release_state(episode: str):
     return scenes, video, checks, release_dir, policy, assembly
 
 
+def _release_meta(scenes, policy, title: str | None):
+    """올릴 제목과 설명. 소재 요약(편의 episode_id 와 이름이 같은 파일)에서 읽는다. 둘째 값은 막는 까닭."""
+    brief_path = EXAMPLE_DIR / "source_briefs" / f"{scenes[0].episode_id}.yaml"
+    brief = load_yaml(brief_path) if brief_path.is_file() else {}
+    try:
+        meta = release.metadata(title=title or brief.get("title_ko", ""), promise=brief.get("promise_ko", ""), policy=policy.data)
+    except release.ReleaseError as exc:
+        return None, str(exc)
+    for field in ("title", "description"):
+        violations = ClaimsGuard().find(meta[field], field)
+        if violations:
+            return None, f"{field}: 제품 표현 가드 위반 " + ", ".join(f"'{v.term}' [{v.category}]" for v in violations)
+    meta["source"] = "--title" if title else (str(brief_path) if brief else "없음")
+    return meta, None
+
+
 def _print_checks(checks) -> None:
     for c in checks:
         mark = "ok  " if c.ok else ("막힘" if c.blocking else "확인")
@@ -970,8 +986,15 @@ def cmd_approve(args: argparse.Namespace) -> int:
     """올릴 한 편을 점검해 보여 주고, 사람의 승인이나 돌려보냄을 기록한다 (11장). API를 호출하지 않는다."""
     scenes, video, checks, release_dir, policy, _ = _release_state(args.episode)
     path = release_dir / "approval.json"
+    meta, why_not = _release_meta(scenes, policy, args.title)
+    checks.append(release.Check(name="제목과 설명", ok=meta is not None, blocking=True,
+                                note="아래에 적었다. 영상과 맞는지 읽어 본다" if meta else why_not))
     print(f"승인 대상: {video}")
     _print_checks(checks)
+    if meta:                                         # 사람이 승인하는 것은 영상만이 아니다. 함께 올라가는 글도 본다
+        print(f"  제목: {meta['title']}")
+        print("  설명: " + " / ".join(t for t in meta["description"].splitlines() if t))
+        print(f"  (제목과 설명의 출처: {meta['source']})")
     stopped = release.blocked(checks)
     current = release.load_approval(path)
     if current and not (args.by or args.reject):
@@ -990,6 +1013,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
             return 2
         doc = {"decision": "approved", "approved_by": args.by.strip(), "note": args.note or "", "at": release.now(),
                "file": str(video), "sha256": release.sha256_file(video),
+               "title": meta["title"], "description": meta["description"],
                "unresolved": [c.name for c in checks if not c.ok],
                "checks": [c.model_dump() for c in checks], "policy_hash": policy.policy_hash}
         verb = f"{args.by.strip()} 의 승인을 기록했다"
@@ -999,7 +1023,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
     if not args.reject:
         if doc["unresolved"]:
             print("  확인으로 남은 것을 알고 승인한 것으로 적었다: " + ", ".join(doc["unresolved"]))
-        print("  이 승인은 지금 이 파일에만 유효하다. 파일이 바뀌면 다시 승인한다.")
+        print("  이 승인은 지금 이 파일과 이 제목, 설명에만 유효하다. 하나라도 바뀌면 다시 승인한다.")
     return 0
 
 
@@ -1007,20 +1031,16 @@ def cmd_publish(args: argparse.Namespace) -> int:
     """승인된 한 편을 YouTube 에 비공개로 올리고 발행 기록을 남긴다 (11장)."""
     scenes, video, checks, release_dir, policy, assembly = _release_state(args.episode)
     approval = release.load_approval(release_dir / "approval.json")
-    ok, why = release.approval_state(approval, video)
-    brief_path = EXAMPLE_DIR / "source_briefs" / f"{scenes[0].episode_id}.yaml"
-    brief = load_yaml(brief_path) if brief_path.is_file() else {}
+    meta, why_not = _release_meta(scenes, policy, args.title or (approval or {}).get("title"))
+    if meta is None:
+        print(f"[막힘] {why_not}")
+        return 2
     try:
-        meta = release.metadata(title=args.title or brief.get("title_ko", ""), promise=brief.get("promise_ko", ""), policy=policy.data)
         body = release.youtube_body(meta, policy.data)
     except release.ReleaseError as exc:
         print(f"[막힘] {exc}")
         return 2
-    for field in ("title", "description"):
-        violations = ClaimsGuard().find(meta[field], field)
-        if violations:
-            print(f"[막힘] {field}: 제품 표현 가드 위반 " + ", ".join(f"'{v.term}' [{v.category}]" for v in violations))
-            return 4
+    ok, why = release.approval_state(approval, video, meta)
     print(f"올릴 파일: {video}")
     print(f"승인: {why}")
     print(f"제목: {meta['title']}")
@@ -1704,6 +1724,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--by", default=None, help="승인하는 사람의 이름. 없으면 점검만 보여 준다")
     ap.add_argument("--reject", action="store_true", help="돌려보낸다")
     ap.add_argument("--note", default=None, help="남길 말")
+    ap.add_argument("--title", default=None, help="올릴 제목. 기본은 소재 요약의 title_ko")
     ap.set_defaults(func=cmd_approve)
 
     pb = sub.add_parser("publish", help="승인된 한 편을 YouTube 에 비공개로 올린다 (11장)")

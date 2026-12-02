@@ -144,6 +144,28 @@ def test_막는_점검이_있으면_승인할_수_없다(project, capsys):
     assert "돌려보낸 기록이다: 너무 길다" in capsys.readouterr().out
 
 
+@FFMPEG
+def test_승인은_제목과_설명도_보여_주고_그것에_묶인다(project, capsys, monkeypatch):
+    work, out = project
+    finished(out)
+    assert cli.main(["approve", "--episode", "product_intro", "--by", "황삼청"]) == 0
+    printed = capsys.readouterr().out
+    assert "[ok  ] 제목과 설명" in printed and "제목: 오후에 당기는 피부, 수분 세럼 하나로" in printed and "생성 AI로 만들었습니다" in printed
+    approval = json.loads((out / "release" / "product_intro" / "approval.json").read_text(encoding="utf-8"))
+    assert approval["title"] == "오후에 당기는 피부, 수분 세럼 하나로"
+    brief = work / "source_briefs" / "aqua_serum_intro.yaml"                             # 승인한 뒤에 소재 요약의 약속을 고쳤다
+    brief.write_text(brief.read_text(encoding="utf-8").replace("45초 안에 알려 준다", "한 번에 알려 준다"), encoding="utf-8")
+    assert cli.main(["publish", "--episode", "product_intro"]) == 2
+    assert "승인한 뒤에 제목이나 설명이 바뀌었다" in capsys.readouterr().out
+    brief.unlink()                                                                         # 소재 요약이 없으면 제목이 없다
+    assert cli.main(["approve", "--episode", "product_intro", "--by", "황삼청"]) == 2
+    assert "[막힘] 제목과 설명: 제목이 없다" in capsys.readouterr().out
+    assert cli.main(["approve", "--episode", "product_intro", "--by", "황삼청", "--title", "세럼 한 병"]) == 0
+    calls = []
+    monkeypatch.setattr(release, "upload", lambda video, body, **k: calls.append(body) or {"id": "x", "status": {}, "snippet": {}})
+    assert cli.main(["publish", "--episode", "product_intro"]) == 0 and calls[0]["snippet"]["title"] == "세럼 한 병"
+
+
 def test_업로드에_필요한_것이_없으면_무엇이_없는지_말한다(tmp_path):
     with pytest.raises(release.ReleaseError) as exc:
         release.upload(tmp_path / "a.mp4", {}, secrets=tmp_path / "client_secret.json", token=tmp_path / "t.json")

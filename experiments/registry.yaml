@@ -83,7 +83,8 @@ experiments:
     doc_claim: "가이드(예제는 1.1 기준, 2026-11-29 확인): 연장은 한 번에 3~10초, 앞 영상의 마지막 10초를 문맥으로 쓴다. 끝에만 붙는다. 올린 영상은 10초 이하만. 합계 40초(프롬프트 안내). 돌아오는 것이 전체인지는 적혀 있지 않다."
     how: "ass render --scene 2 --first-frame-from 1 / ass render --scene 1 --extend --duration 10. 기록은 renders/<편>/ 과 renders/<편>/extend/."
     feeds: ["9장", "11장", "12장"]
-    status: todo
+    status: partial
+    result: "2026-11-29: 15초(360p) 영상에 10초 연장을 요청해 받아들여졌다. 25.02초, 360x640 의 영상이 돌아왔다(이어 붙인 전체). 61.3초 소요. 하루 전에 만든 영상의 interaction id 가 살아 있었다. 2026-12-01: videos.insert 로 비공개 업로드 성공(24.8초, 동의 화면 포함). 응답의 status 에 containsSyntheticMedia=true. 남은 것: 마지막 프레임에서 시작한 장면, 연장의 청구 방식과 합계 상한, Shorts 분류, Studio 의 공시 표시."
   - id: E12
     title: "제품 레퍼런스의 형태·색·라벨 유지"
     question: "본인 제품 사진을 레퍼런스로 넣었을 때 형태, 색, 라벨 글자가 15초 동안 유지되는가."
@@ -95,7 +96,8 @@ experiments:
     question: "gemini-3.8-flash-tts 의 한국어 품질은 어떤가. 15초 구간에 길이를 맞추기 쉬운 쪽은 어디인가. 단가는 얼마인가."
     feeds: ["10장", "configs/production_spec.yaml 의 narration_max_chars_per_s, narration.mode", "configs/audio_policy.yaml 의 voice"]
     how: "ass voice --episode product_intro. 출력의 줄별 음성 길이와 읽은 빠르기를 본다."
-    status: todo
+    status: partial
+    result: "2026-11-30: gemini-3.8-flash-tts 로 아홉 줄(공백 제외 108자)을 46.9초에 만들었다. 구간을 넘친 줄 없음. 읽은 빠르기 1초에 4.61자. lyria-3.5 가 가이드의 요청 꼴을 받았고 45초를 요청해 62.2초의 곡이 왔다(22.1초 소요). 남은 것: 한국어 품질을 들어 본 기록, 단가, 영상 속 음성과의 비교."
   - id: E14
     title: "비교 장면: 두 제품을 한 화면에"
     question: "두 제품을 한 화면에 놓았을 때 외형이 서로 섞이지 않는가."
